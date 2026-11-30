@@ -106,9 +106,9 @@ func incidentIntegrationErrorDiag(action string, err error) (string, string) {
 				"`incident_integrations` resource.\n\n" + err.Error()
 	}
 	// A create answers 400 "... already exists in org"; a rename onto a taken
-	// name fails the unique index and answers 500 with the database's message.
-	if errors.As(err, &apiErr) && (strings.Contains(strings.ToLower(apiErr.Body), "already exists") ||
-		strings.Contains(strings.ToLower(apiErr.Body), "unique")) {
+	// name fails the unique index and answers 500 with the database's message
+	// ("UNIQUE constraint failed", "violates unique constraint", "Duplicate entry").
+	if errors.As(err, &apiErr) && incidentIntegrationBodyHas(apiErr.Body, "already exists", "unique", "duplicate") {
 		return "Error " + action + " incident integration: name taken",
 			"Another incident integration in this organization already has this name; names are unique " +
 				"per organization. Choose another name, or import the existing one with `terraform import`.\n\n" +
@@ -198,4 +198,16 @@ func (c *Client) DeleteIncidentIntegration(ctx context.Context, orgID, id string
 		return incidentIntegrationUnsupportedOr(err)
 	}
 	return nil
+}
+
+// incidentIntegrationBodyHas reports whether an error body contains any of
+// the lowercase subs, ignoring case.
+func incidentIntegrationBodyHas(body string, subs ...string) bool {
+	lower := strings.ToLower(body)
+	for _, sub := range subs {
+		if strings.Contains(lower, sub) {
+			return true
+		}
+	}
+	return false
 }
