@@ -46,6 +46,9 @@ type fakeRePatterns struct {
 	// association map has not caught up yet.
 	stale    int
 	snapshot map[string][]map[string]string
+	// staleList, when set, is what the lagging node holds instead of the
+	// associations from before the update.
+	staleList []map[string]string
 }
 
 func (f *fakeRePatterns) registryLags(id string) bool {
@@ -231,6 +234,9 @@ func (f *fakeRePatterns) serve(w http.ResponseWriter, r *http.Request) {
 						c[k] = v
 					}
 					old = append(old, c)
+				}
+				if f.staleList != nil {
+					old = f.staleList
 				}
 				f.snapshot = map[string][]map[string]string{key: old}
 			}
@@ -603,6 +609,24 @@ func TestStreamPatternAssociationUpdateWaitsForStaleNode(t *testing.T) {
 	_, d = rpUpdate(t, r, plan, state)
 	if !d.HasError() || !strings.Contains(rpDiagText(d), "still reports policy Hash, Both") {
 		t.Fatalf("want a not-updated error, got %s", rpDiagText(d))
+	}
+}
+
+// After a create, a node that still holds an older association for the same
+// field and pattern is a warning, not an error that would taint it: the
+// server stored the planned values, and those are what state records.
+func TestStreamPatternAssociationCreateStaleNodeWarns(t *testing.T) {
+	t.Parallel()
+	fake, r := newAssocFake(t)
+	fake.stale = 1 << 30
+	fake.staleList = []map[string]string{{"field": "message", "pattern_id": "700", "policy": "Hash", "apply_at": "Both"}}
+	st, d := rpCreate(t, r, assocPlan("700", "Redact", "AtIngestion"))
+	if d.HasError() || d.WarningsCount() != 1 || !strings.Contains(rpDiagText(d), "still reports policy Hash, Both") {
+		t.Fatalf("want one stale warning, got %s", rpDiagText(d))
+	}
+	got := rpDecode[StreamPatternAssociationResourceModel](t, st)
+	if got.Policy.ValueString() != "Redact" || got.ApplyAt.ValueString() != "AtIngestion" || got.PatternName.ValueString() != "tf_p" {
+		t.Errorf("state must hold the planned values: %+v", got)
 	}
 }
 
