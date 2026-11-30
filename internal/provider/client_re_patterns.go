@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // ---------------------------------------------------------------------------
@@ -13,8 +14,9 @@ import (
 // ---------------------------------------------------------------------------
 //
 // A regex pattern is served by /api/{org_id}/re_patterns, an OpenObserve
-// Enterprise feature (the server must be built with vectorscan). An
-// open-source build answers every route with 403 "not supported".
+// Enterprise feature. An open-source build has no such routes and answers
+// 404 without a body naming a pattern; an enterprise build without
+// vectorscan answers 403 "not supported".
 //
 // Facts the provider relies on (v1.2.0):
 //   - The create answers {"code":200,"message":"Pattern created successfully"}
@@ -24,6 +26,12 @@ import (
 //     rename or a new description needs a new pattern.
 //   - A pattern still associated with a stream field cannot be deleted (400
 //     "Cannot delete pattern, associated with [...]").
+//   - The create writes the database only. Every handler that takes an id
+//     (get, update, delete, and the stream association check) consults the
+//     server's in-memory pattern registry, which learns about a new pattern
+//     from a watcher a moment later. Until then they answer "Pattern with id
+//     X not found" (404) or "pattern with id X not found" (400) for a pattern
+//     the list endpoint, which reads the database, already shows.
 //
 // A pattern is associated with a stream field through the stream settings
 // endpoint, which takes {add, remove} deltas, and the associations are read
@@ -50,12 +58,19 @@ type regexPatternWriteAPI struct {
 // errRegexPatternsUnsupported marks a server without regex patterns.
 var errRegexPatternsUnsupported = errors.New("regex patterns are not available on this server")
 
-// regexPatternUnsupportedOr wraps err as errRegexPatternsUnsupported when the
-// server answered 403 "not supported", as an open-source build does.
+// regexPatternUnsupportedOr wraps err as errRegexPatternsUnsupported when it
+// is the answer of a server without regex patterns: 403 "not supported" from
+// an enterprise build without vectorscan, or a 404 that names no pattern,
+// which is an open-source build without the routes. Only for answers of the
+// re_patterns endpoints.
 func regexPatternUnsupportedOr(err error) error {
 	var apiErr *apiError
-	if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusForbidden &&
-		strings.Contains(strings.ToLower(apiErr.Body), "not supported") {
+	if !errors.As(err, &apiErr) {
+		return err
+	}
+	switch {
+	case apiErr.StatusCode == http.StatusForbidden && strings.Contains(strings.ToLower(apiErr.Body), "not supported"),
+		apiErr.StatusCode == http.StatusNotFound && !isRegexPatternNotFound(err):
 		return fmt.Errorf("%w: %v", errRegexPatternsUnsupported, err)
 	}
 	return err
@@ -65,7 +80,7 @@ func regexPatternUnsupportedOr(err error) error {
 func regexPatternErrorDiag(action, what string, err error) (string, string) {
 	if errors.Is(err, errRegexPatternsUnsupported) {
 		return "Regex patterns require OpenObserve Enterprise",
-			"The server answered 403 \"not supported\". Regex patterns and their stream associations " +
+			"The server has no regex pattern API. Regex patterns and their stream associations " +
 				"(sensitive data redaction) are an OpenObserve Enterprise feature, so this resource cannot be " +
 				"used against an open-source deployment.\n\n" + err.Error()
 	}
@@ -86,10 +101,50 @@ func regexPatternPath(orgID, id string) string {
 	return regexPatternsPath(orgID) + "/" + pathEscape(id)
 }
 
-// isRegexPatternNotFound reports a 404 for a pattern id, which is what the
-// server answers for an id that is absent or belongs to another org.
+// isRegexPatternNotFound reports the 404 the server answers for a pattern id
+// it does not know: absent, in another org, or not yet in its registry.
 func isRegexPatternNotFound(err error) bool {
-	return isNotFound(err) && strings.Contains(strings.ToLower(err.Error()), "not found")
+	var apiErr *apiError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound &&
+		strings.Contains(apiErr.Body, "Pattern with id")
+}
+
+// isAssociationPatternNotFound reports the 400 the stream settings endpoint
+// answers for an association naming a pattern its registry does not know.
+func isAssociationPatternNotFound(err error) bool {
+	var apiErr *apiError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusBadRequest &&
+		strings.Contains(apiErr.Body, "pattern with id")
+}
+
+// regexPatternSettle bounds the wait for a pattern in the database to reach
+// the server's in-memory registry; regexPatternPoll is the retry interval.
+var (
+	regexPatternSettle = 30 * time.Second
+	regexPatternPoll   = 250 * time.Millisecond
+)
+
+// retryWhileRegexPatternSettles calls fn until it succeeds, fails with an
+// error pending does not match, the pattern is not in the database, or the
+// settle time runs out. A pending error is how the server answers while its
+// registry has not caught up with a pattern the database already holds.
+func (c *Client) retryWhileRegexPatternSettles(ctx context.Context, orgID, id string, pending func(error) bool, fn func() error) error {
+	deadline := time.Now().Add(regexPatternSettle)
+	for {
+		err := fn()
+		if err == nil || !pending(err) {
+			return err
+		}
+		stored, lerr := c.StoredRegexPattern(ctx, orgID, id)
+		if lerr != nil || stored == nil || time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(regexPatternPoll):
+		}
+	}
 }
 
 // CreateRegexPattern creates a pattern and returns it as stored, found by name
@@ -108,7 +163,7 @@ func (c *Client) CreateRegexPattern(ctx context.Context, orgID string, req regex
 	return p, nil
 }
 
-// ListRegexPatterns lists the patterns of an org.
+// ListRegexPatterns lists the patterns of an org, from the database.
 func (c *Client) ListRegexPatterns(ctx context.Context, orgID string) ([]RegexPatternAPI, error) {
 	var out struct {
 		Patterns []RegexPatternAPI `json:"patterns"`
@@ -133,12 +188,28 @@ func (c *Client) FindRegexPatternByName(ctx context.Context, orgID, name string)
 	return nil, nil
 }
 
-// GetRegexPattern reads a pattern. It returns (nil, nil) when absent.
+// StoredRegexPattern reads a pattern from the org's list, which comes from
+// the database rather than the registry. It returns nil when absent.
+func (c *Client) StoredRegexPattern(ctx context.Context, orgID, id string) (*RegexPatternAPI, error) {
+	list, err := c.ListRegexPatterns(ctx, orgID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		if list[i].ID == id {
+			return &list[i], nil
+		}
+	}
+	return nil, nil
+}
+
+// GetRegexPattern reads a pattern. It returns (nil, nil) when absent. A
+// pattern the registry does not know yet is read from the list instead.
 func (c *Client) GetRegexPattern(ctx context.Context, orgID, id string) (*RegexPatternAPI, error) {
 	var out RegexPatternAPI
 	if err := c.doJSON(ctx, http.MethodGet, regexPatternPath(orgID, id), nil, &out); err != nil {
 		if isRegexPatternNotFound(err) {
-			return nil, nil
+			return c.StoredRegexPattern(ctx, orgID, id)
 		}
 		return nil, regexPatternUnsupportedOr(err)
 	}
@@ -151,18 +222,29 @@ func (c *Client) GetRegexPattern(ctx context.Context, orgID, id string) (*RegexP
 // UpdateRegexPattern replaces a pattern's regular expression. The server
 // ignores name and description on update.
 func (c *Client) UpdateRegexPattern(ctx context.Context, orgID, id string, req regexPatternWriteAPI) error {
-	return regexPatternUnsupportedOr(c.do(ctx, http.MethodPut, regexPatternPath(orgID, id), req))
+	err := c.retryWhileRegexPatternSettles(ctx, orgID, id, isRegexPatternNotFound, func() error {
+		return c.do(ctx, http.MethodPut, regexPatternPath(orgID, id), req)
+	})
+	return regexPatternUnsupportedOr(err)
 }
 
 // DeleteRegexPattern deletes a pattern. A missing one is not an error.
 func (c *Client) DeleteRegexPattern(ctx context.Context, orgID, id string) error {
-	if err := c.do(ctx, http.MethodDelete, regexPatternPath(orgID, id), nil); err != nil {
-		if isRegexPatternNotFound(err) {
+	err := c.retryWhileRegexPatternSettles(ctx, orgID, id, isRegexPatternNotFound, func() error {
+		return c.do(ctx, http.MethodDelete, regexPatternPath(orgID, id), nil)
+	})
+	if err == nil {
+		return nil
+	}
+	if isRegexPatternNotFound(err) {
+		stored, lerr := c.StoredRegexPattern(ctx, orgID, id)
+		if lerr == nil && stored == nil {
 			return nil
 		}
-		return regexPatternUnsupportedOr(err)
+		return fmt.Errorf("the server's pattern registry does not know pattern %s although it is stored; "+
+			"run the apply again in a moment: %w", id, err)
 	}
-	return nil
+	return regexPatternUnsupportedOr(err)
 }
 
 // isRegexPatternInUse reports the 400 the server answers when deleting a
@@ -222,7 +304,11 @@ func (c *Client) GetStreamPatternAssociations(ctx context.Context, orgID, stream
 // UpdateStreamPatternAssociations applies an association delta to a stream.
 // An update of policy or apply_at is a remove of the old association plus an
 // add of the new one, which is how the server tells an edit from a duplicate.
-func (c *Client) UpdateStreamPatternAssociations(ctx context.Context, orgID, streamType, stream string, add, remove []PatternAssociationAPI) error {
+// Every entry names patternID; the update is retried while the server's
+// registry has not caught up with that pattern.
+func (c *Client) UpdateStreamPatternAssociations(ctx context.Context, orgID, streamType, stream, patternID string, add, remove []PatternAssociationAPI) error {
 	body := patternAssociationSettingsAPI{PatternAssociations: newAddRemove(add, remove)}
-	return regexPatternUnsupportedOr(c.do(ctx, http.MethodPut, streamSettingsPath(orgID, streamType, stream), body))
+	return c.retryWhileRegexPatternSettles(ctx, orgID, patternID, isAssociationPatternNotFound, func() error {
+		return c.do(ctx, http.MethodPut, streamSettingsPath(orgID, streamType, stream), body)
+	})
 }

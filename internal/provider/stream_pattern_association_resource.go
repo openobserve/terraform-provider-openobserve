@@ -200,7 +200,7 @@ func patternAssociationWriteDiag(action string, m *StreamPatternAssociationResou
 			return "The Detect policy is disabled on this server",
 				"The server only accepts `policy = \"Detect\"` when it runs with " +
 					"ZO_SDR_DETECT_POLICY_ENABLED=true. Enable it, or pick another policy.\n\n" + err.Error()
-		case apiErr.StatusCode == http.StatusBadRequest && strings.Contains(apiErr.Body, "pattern with id"):
+		case isAssociationPatternNotFound(err):
 			return "Regex pattern not found",
 				fmt.Sprintf("No regex pattern with ID %q exists. Set `pattern_id` from an "+
 					"`openobserve_regex_pattern` resource's `pattern_id`.\n\n%s", m.PatternID.ValueString(), err.Error())
@@ -248,7 +248,7 @@ func (r *StreamPatternAssociationResource) Create(ctx context.Context, req resou
 	}
 
 	if err := r.client.UpdateStreamPatternAssociations(ctx, org, plan.StreamType.ValueString(),
-		plan.StreamName.ValueString(), []PatternAssociationAPI{patternAssociationFromModel(&plan)}, nil); err != nil {
+		plan.StreamName.ValueString(), plan.PatternID.ValueString(), []PatternAssociationAPI{patternAssociationFromModel(&plan)}, nil); err != nil {
 		summary, detail := patternAssociationWriteDiag("creating", &plan, err)
 		resp.Diagnostics.AddError(summary, detail)
 		return
@@ -328,7 +328,7 @@ func (r *StreamPatternAssociationResource) Update(ctx context.Context, req resou
 	}
 	// The server reads an edit as the old association removed and the new one
 	// added in the same update; an add alone would store a second row.
-	if err := r.client.UpdateStreamPatternAssociations(ctx, org, plan.StreamType.ValueString(), plan.StreamName.ValueString(),
+	if err := r.client.UpdateStreamPatternAssociations(ctx, org, plan.StreamType.ValueString(), plan.StreamName.ValueString(), plan.PatternID.ValueString(),
 		[]PatternAssociationAPI{patternAssociationFromModel(&plan)},
 		[]PatternAssociationAPI{patternAssociationFromModel(&state)}); err != nil {
 		summary, detail := patternAssociationWriteDiag("updating", &plan, err)
@@ -355,17 +355,21 @@ func (r *StreamPatternAssociationResource) Delete(ctx context.Context, req resou
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	err := r.client.UpdateStreamPatternAssociations(ctx, org, state.StreamType.ValueString(), state.StreamName.ValueString(),
+	err := r.client.UpdateStreamPatternAssociations(ctx, org, state.StreamType.ValueString(), state.StreamName.ValueString(), state.PatternID.ValueString(),
 		nil, []PatternAssociationAPI{patternAssociationFromModel(&state)})
 	if err == nil {
 		return
 	}
+	// A deleted stream took its associations with it.
 	var apiErr *apiError
-	if errors.As(err, &apiErr) {
-		// A deleted stream took its associations with it, and a pattern can
-		// only be deleted once it has none.
-		if apiErr.StatusCode == http.StatusNotFound ||
-			(apiErr.StatusCode == http.StatusBadRequest && strings.Contains(apiErr.Body, "pattern with id")) {
+	if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
+		return
+	}
+	// A pattern can only be deleted once it has no associations, so one that
+	// is gone from the database leaves nothing to remove. One that is still
+	// stored is only unknown to a lagging registry, and the error stands.
+	if isAssociationPatternNotFound(err) {
+		if stored, lerr := r.client.StoredRegexPattern(ctx, org, state.PatternID.ValueString()); lerr == nil && stored == nil {
 			return
 		}
 	}

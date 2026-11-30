@@ -138,10 +138,11 @@ func (r *CipherKeyResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 			"name": schema.StringAttribute{
 				Required: true,
 				Description: "Key name, unique within the organization; SQL functions refer to the key by it. " +
-					"It cannot contain `:`. Changing it replaces the key.",
+					"It cannot contain `:` and cannot be `bulk`, which the server routes elsewhere. Changing it replaces the key.",
 				Validators: []validator.String{
 					stringvalidator.LengthBetween(1, 256),
 					stringvalidator.RegexMatches(cipherKeyNameRe, "must not contain ':'; the server refuses it in a key name"),
+					stringvalidator.NoneOf("bulk"),
 				},
 				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
 			},
@@ -585,7 +586,7 @@ func (r *CipherKeyResource) Update(ctx context.Context, req resource.UpdateReque
 	// The update is a full replace. Secrets are sent as configured, never
 	// masked, so the server's merge replaces each stored secret with them.
 	if err := r.client.UpdateCipherKey(ctx, org, cipherKeyFromModel(&plan)); err != nil {
-		if isNotFound(err) {
+		if isCipherKeyNotFound(err) {
 			resp.Diagnostics.AddError("Cipher key not found",
 				fmt.Sprintf("Cipher key %q was deleted from org %q outside Terraform. Run `terraform apply` "+
 					"again to create it anew.", plan.Name.ValueString(), org))

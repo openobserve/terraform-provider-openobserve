@@ -70,6 +70,100 @@ func cipherMask(k CipherKeyAPI) CipherKeyAPI {
 	return out
 }
 
+// cipherServerConvert is the v1.2.0 server's HttpKey -> CipherData -> HttpKey
+// round trip: it refuses what convert_mechanism and convert_store refuse,
+// and keeps only the fields of the chosen variants.
+func cipherServerConvert(in CipherKeyAPI) (CipherKeyAPI, string) {
+	out := CipherKeyAPI{Name: in.Name}
+	m := in.Key.Mechanism
+	switch m.Type {
+	case "tink_keyset":
+		out.Key.Mechanism = CipherKeyMechanismAPI{Type: "tink_keyset"}
+	case "simple":
+		if m.SimpleAlgorithm == nil {
+			return out, "store type simple object missing"
+		}
+		if *m.SimpleAlgorithm != "aes-256-siv" {
+			return out, "unsupported algorithm provided for simple mechanism"
+		}
+		out.Key.Mechanism = m
+	default:
+		return out, "invalid mechanism"
+	}
+	s := in.Key.Store
+	switch s.Type {
+	case "local":
+		if s.Local == nil || *s.Local == "" {
+			return out, "no value provided for local type store"
+		}
+		out.Key.Store = CipherKeyStoreAPI{Type: "local", Local: s.Local}
+	case "akeyless":
+		a := s.Akeyless
+		if a == nil || a.BaseURL == "" || a.AccessID == "" {
+			return out, "akeyless type object missing for akeyless store"
+		}
+		ak := &CipherKeyAkeylessAPI{BaseURL: a.BaseURL, AccessID: a.AccessID}
+		switch a.Auth.Type {
+		case "access_key":
+			if a.Auth.AccessKey == nil || *a.Auth.AccessKey == "" {
+				return out, "missing access_key for authentication"
+			}
+			ak.Auth = CipherKeyAkeylessAuthAPI{Type: "access_key", AccessKey: a.Auth.AccessKey}
+		case "ldap":
+			if a.Auth.Ldap == nil || a.Auth.Ldap.Username == "" || a.Auth.Ldap.Password == "" {
+				return out, "missing ldap info object for authentication"
+			}
+			ak.Auth = CipherKeyAkeylessAuthAPI{Type: "ldap", Ldap: a.Auth.Ldap}
+		default:
+			return out, "invalid authentication method for akeyless"
+		}
+		switch a.Store.Type {
+		case "static_secret":
+			if a.Store.StaticSecret == nil || *a.Store.StaticSecret == "" {
+				return out, "static secret name is not provided in store"
+			}
+			ak.Store = CipherKeyAkeylessStoreAPI{Type: "static_secret", StaticSecret: a.Store.StaticSecret}
+		case "dfc":
+			if a.Store.Dfc == nil || a.Store.Dfc.Name == "" || a.Store.Dfc.EncryptedData == "" {
+				return out, "dfc info object is not provided in store"
+			}
+			ak.Store = CipherKeyAkeylessStoreAPI{Type: "dfc", Dfc: a.Store.Dfc}
+		default:
+			return out, "invalid store type for akeyless store"
+		}
+		out.Key.Store = CipherKeyStoreAPI{Type: "akeyless", Akeyless: ak}
+	default:
+		return out, "invalid store"
+	}
+	return out, ""
+}
+
+// cipherServerMerge is the v1.2.0 merge_updates: a secret sent back in its
+// masked form keeps the stored one.
+func cipherServerMerge(old, in CipherKeyAPI) CipherKeyAPI {
+	keep := func(stored string, incoming *string) {
+		if *incoming == cipherTestRedact(stored) {
+			*incoming = stored
+		}
+	}
+	os, ns := old.Key.Store, &in.Key.Store
+	switch {
+	case os.Type == "local" && ns.Type == "local":
+		keep(*os.Local, ns.Local)
+	case os.Type == "akeyless" && ns.Type == "akeyless":
+		keep(os.Akeyless.AccessID, &ns.Akeyless.AccessID)
+		oa, na := os.Akeyless.Auth, &ns.Akeyless.Auth
+		switch {
+		case oa.Type == "access_key" && na.Type == "access_key":
+			keep(*oa.AccessKey, na.AccessKey)
+		case oa.Type == "ldap" && na.Type == "ldap":
+			keep(oa.Ldap.Username, &na.Ldap.Username)
+			keep(oa.Ldap.Password, &na.Ldap.Password)
+		}
+	}
+	return in
+}
+
 func (f *fakeCipherKeys) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -87,7 +181,12 @@ func (f *fakeCipherKeys) serve(w http.ResponseWriter, r *http.Request) {
 			fakeMsg(w, 400, "Key with given name already exists")
 			return
 		}
-		f.keys[body.Name] = body
+		k, msg := cipherServerConvert(body)
+		if msg != "" {
+			fakeMsg(w, 400, msg)
+			return
+		}
+		f.keys[body.Name] = k
 		fakeMsg(w, 200, "Key created successfully")
 	case r.Method == http.MethodGet:
 		k, ok := f.keys[name]
@@ -106,11 +205,12 @@ func (f *fakeCipherKeys) serve(w http.ResponseWriter, r *http.Request) {
 			fakeMsg(w, 400, "Key name from request does not match path")
 			return
 		}
-		if old.Key.Store.Local != nil && body.Key.Store.Local != nil &&
-			cipherTestRedact(*old.Key.Store.Local) == *body.Key.Store.Local {
-			body.Key.Store.Local = old.Key.Store.Local
+		k, msg := cipherServerConvert(body)
+		if msg != "" {
+			fakeMsg(w, 400, msg)
+			return
 		}
-		f.keys[name] = body
+		f.keys[name] = cipherServerMerge(old, k)
 		fakeMsg(w, 200, "key updated successfully")
 	case r.Method == http.MethodDelete:
 		delete(f.keys, name)

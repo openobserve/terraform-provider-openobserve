@@ -38,6 +38,17 @@ type fakeRePatterns struct {
 	// ignoreAssocs makes the settings endpoint answer 200 and keep nothing,
 	// as an open-source build does.
 	ignoreAssocs bool
+	// lag is how many more id-based requests answer "not found" for a pattern
+	// the database holds, as while the server's registry catches up.
+	lag map[string]int
+}
+
+func (f *fakeRePatterns) registryLags(id string) bool {
+	if f.lag[id] > 0 {
+		f.lag[id]--
+		return true
+	}
+	return false
 }
 
 func newFakeRePatterns(t *testing.T) (*fakeRePatterns, *Client) {
@@ -47,6 +58,7 @@ func newFakeRePatterns(t *testing.T) (*fakeRePatterns, *Client) {
 		patterns: map[string]map[string]string{},
 		streams:  map[string]bool{"logs/app": true},
 		assocs:   map[string][]map[string]string{},
+		lag:      map[string]int{},
 	}
 	srv := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(srv.Close)
@@ -87,7 +99,8 @@ func (f *fakeRePatterns) serve(w http.ResponseWriter, r *http.Request) {
 		f.bodies = append(f.bodies, body)
 	}
 	if f.oss && strings.Contains(r.URL.Path, "/re_patterns") {
-		fakeMsg(w, http.StatusForbidden, "not supported")
+		// An open-source build has no such route.
+		w.WriteHeader(http.StatusNotFound)
 		return
 	}
 	switch {
@@ -113,7 +126,7 @@ func (f *fakeRePatterns) serve(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(r.URL.Path, "/api/default/re_patterns/"):
 		id := strings.TrimPrefix(r.URL.Path, "/api/default/re_patterns/")
 		p, ok := f.patterns[id]
-		if !ok {
+		if !ok || f.registryLags(id) {
 			fakeMsg(w, 404, "Pattern with id "+id+" not found")
 			return
 		}
@@ -184,7 +197,7 @@ func (f *fakeRePatterns) serve(w http.ResponseWriter, r *http.Request) {
 			}
 			add, remove := parse(pa["add"]), parse(pa["remove"])
 			for _, a := range append(append([]map[string]string{}, add...), remove...) {
-				if _, ok := f.patterns[a["pattern_id"]]; !ok {
+				if _, ok := f.patterns[a["pattern_id"]]; !ok || f.registryLags(a["pattern_id"]) {
 					fakeMsg(w, 400, "pattern with id "+a["pattern_id"]+" not found")
 					return
 				}

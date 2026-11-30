@@ -84,7 +84,7 @@ resource "openobserve_cipher_key" "vault" {
 ### Required
 
 - `mechanism` (Attributes) How the key material is used. (see [below for nested schema](#nestedatt--mechanism))
-- `name` (String) Key name, unique within the organization; SQL functions refer to the key by it. It cannot contain `:`. Changing it replaces the key.
+- `name` (String) Key name, unique within the organization; SQL functions refer to the key by it. It cannot contain `:` and cannot be `bulk`, which the server routes elsewhere. Changing it replaces the key.
 - `store` (Attributes) Where the key material comes from. (see [below for nested schema](#nestedatt--store))
 
 ### Optional
@@ -183,7 +183,8 @@ The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/c
 
 ```shell
 # Cipher keys are imported as {org_id}/{name}, or as a bare {name} in the
-# provider's organization. The server masks the key material and Akeyless
+# provider's organization; a name containing "/" needs the {org_id}/ prefix,
+# since the first "/" separates the org. The server masks the key material and Akeyless
 # credentials, so they are not imported: the first apply after an import
 # sends the configured values again.
 terraform import openobserve_cipher_key.app default/app_key

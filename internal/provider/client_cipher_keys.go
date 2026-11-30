@@ -13,8 +13,9 @@ import (
 // ---------------------------------------------------------------------------
 //
 // A cipher key is served by /api/{org_id}/cipher_keys, an OpenObserve
-// Enterprise feature; an open-source server answers 403 "not supported". The
-// key's name is its ID.
+// Enterprise feature. An open-source build has no such routes and answers
+// 404 without a body naming a key; an enterprise build without the feature
+// answers 403 "not supported". The key's name is its ID.
 //
 // Facts the provider relies on (v1.2.0):
 //   - Create and update check the key by encrypting a test string, so a key
@@ -87,20 +88,35 @@ type CipherKeyAPI struct {
 // errCipherKeysUnsupported marks a server without cipher keys.
 var errCipherKeysUnsupported = errors.New("cipher keys are not available on this server")
 
+// cipherKeyUnsupportedOr wraps err as errCipherKeysUnsupported when it is the
+// answer of a server without cipher keys: 403 "not supported", or a 404 that
+// names no key.
 func cipherKeyUnsupportedOr(err error) error {
 	var apiErr *apiError
-	if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusForbidden &&
-		strings.Contains(strings.ToLower(apiErr.Body), "not supported") {
+	if !errors.As(err, &apiErr) {
+		return err
+	}
+	switch {
+	case apiErr.StatusCode == http.StatusForbidden && strings.Contains(strings.ToLower(apiErr.Body), "not supported"),
+		apiErr.StatusCode == http.StatusNotFound && !isCipherKeyNotFound(err):
 		return fmt.Errorf("%w: %v", errCipherKeysUnsupported, err)
 	}
 	return err
+}
+
+// isCipherKeyNotFound reports the 404 the server answers for a key name it
+// does not hold ("Key {name} not found").
+func isCipherKeyNotFound(err error) bool {
+	var apiErr *apiError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound &&
+		strings.Contains(apiErr.Body, "Key ") && strings.Contains(apiErr.Body, "not found")
 }
 
 // cipherKeyErrorDiag turns a cipher key API error into a diagnostic.
 func cipherKeyErrorDiag(action string, err error) (string, string) {
 	if errors.Is(err, errCipherKeysUnsupported) {
 		return "Cipher keys require OpenObserve Enterprise",
-			"The server answered 403 \"not supported\". Cipher keys are an OpenObserve Enterprise feature, " +
+			"The server has no cipher key API. Cipher keys are an OpenObserve Enterprise feature, " +
 				"so this resource cannot be used against an open-source deployment.\n\n" + err.Error()
 	}
 	var apiErr *apiError
@@ -137,7 +153,7 @@ func (c *Client) CreateCipherKey(ctx context.Context, orgID string, req CipherKe
 func (c *Client) GetCipherKey(ctx context.Context, orgID, name string) (*CipherKeyAPI, error) {
 	var out CipherKeyAPI
 	if err := c.doJSON(ctx, http.MethodGet, cipherKeyPath(orgID, name), nil, &out); err != nil {
-		if isNotFound(err) {
+		if isCipherKeyNotFound(err) {
 			return nil, nil
 		}
 		return nil, cipherKeyUnsupportedOr(err)
