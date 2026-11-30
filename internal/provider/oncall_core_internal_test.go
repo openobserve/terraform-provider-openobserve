@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -460,6 +461,17 @@ func TestOncallUnavailableServer(t *testing.T) {
 	// A bare 404 on read is a missing feature, not a missing team.
 	if _, err := client.GetOncallTeam(context.Background(), "default", "t"); err == nil {
 		t.Error("a bare 404 must be an error, not a missing team")
+	}
+	// The server's plain-text 404 for a path it does not serve is also its
+	// answer for an unknown organization, so the diagnostic names both.
+	err := oncallCoreUnavailableOr(&apiError{StatusCode: 404, Body: "Organization not found"})
+	if _, detail := oncallCoreErrorDiag("reading", "on-call team", err); !strings.Contains(detail, "org_id") {
+		t.Errorf("want a hint about org_id, got %q", detail)
+	}
+	// A JSON 404 from an on-call handler is a missing object.
+	missing := &apiError{StatusCode: 404, Body: `{"code":404,"message":"on-call team ` + "`t`" + ` not found"}`}
+	if !oncallCoreMissing(missing) || errors.Is(oncallCoreUnavailableOr(missing), errOncallCoreUnavailable) {
+		t.Error("a JSON 404 must read as a missing object")
 	}
 }
 

@@ -142,10 +142,15 @@ func oncallCoreMissing(err error) bool {
 // what to do about it.
 func oncallCoreErrorDiag(action, what string, err error) (string, string) {
 	if errors.Is(err, errOncallCoreUnavailable) {
-		return "On-call requires OpenObserve Enterprise v1.2.0 or later with on-call enabled",
-			"The server has no on-call API. On-call is an OpenObserve Enterprise feature that first shipped in " +
-				"v1.2.0, and it is switched off when the server runs with O2_ONCALL_ENABLED=false. It cannot be " +
-				"used against an open-source deployment or an older release.\n\n" + err.Error()
+		detail := "The server has no on-call API. On-call is an OpenObserve Enterprise feature that first shipped " +
+			"in v1.2.0, and it is switched off when the server runs with O2_ONCALL_ENABLED=false. It cannot be " +
+			"used against an open-source deployment or an older release."
+		if strings.Contains(err.Error(), "Organization not found") {
+			// The server gives the same answer for an organization it does not have.
+			detail += " The server answers the same \"Organization not found\" for an organization that does " +
+				"not exist, so also check `org_id`."
+		}
+		return "On-call requires OpenObserve Enterprise v1.2.0 or later with on-call enabled", detail + "\n\n" + err.Error()
 	}
 	var apiErr *apiError
 	if errors.As(err, &apiErr) {
