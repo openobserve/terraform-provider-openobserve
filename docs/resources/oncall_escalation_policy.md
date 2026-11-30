@@ -7,8 +7,8 @@ description: |-
   Requires OpenObserve Enterprise v1.2.0 or later with on-call enabled. An open-source or older server is refused with a diagnostic saying so.
   Every team has exactly one policy, which the server creates with the team. Creating this resource adopts that policy and overwrites it with the configuration; there is no separate create. The configuration owns the whole policy: rungs that are not configured are removed, destinations defaults to none, and l0 defaults to the server's defaults.
   Destroying the resource does not delete anything. It resets the policy to the server's built-in whole-team ladder (P1 at 0, 5 and 15 minutes, P2 at 0 and 15 minutes, P3 at 0 and 30 minutes, by email; P4 and P5 page nobody), which is also what a team without rotations starts with, with no destinations and the default L0 settings. The server treats that ladder as untouched, so the next change to the team's schedule replaces it with the rotation-based default. When the team itself is gone, the policy went with it and destroying only removes it from state.
-  A user_emails entry must already be a member of the team, so reference the openobserve_oncall_team_member resources (or add depends_on) to create them first. Rotation IDs come from openobserve_oncall_schedule; the server does not check them, so a mistyped ID saves and pages nobody. While this policy names a rotation, the server refuses a schedule change that removes it: change the policy first, in its own apply.
-  The server rewrites a ladder it considers its own when the team's rotations change (a schedule change, or a member added or removed): the whole-team ladder above, or a ladder with the same steps as its rotation-based default, whatever the channels. A policy configured that way can be changed by the server and show as a diff on the next plan; any other ladder is left alone.
+  A user_emails entry must already be a member of the team, so reference the openobserve_oncall_team_member resources (or add depends_on) to create them first. Rotation IDs come from openobserve_oncall_schedule and must match exactly. The server does not check them when the policy is saved, so a mistyped ID pages nobody, and while this policy names a rotation the team's schedule does not have, the server refuses every change to that schedule. For the same reason, to remove a rotation the policy names, change the policy first, in its own apply.
+  The server rewrites a ladder it considers its own when the team's rotations change (a schedule change, or a member added or removed): exactly the whole-team ladder above, or a ladder with the same steps as its rotation-based default, whatever the channels. A policy configured that way can be changed by the server and show as a diff on the next plan; any other ladder is left alone.
 ---
 
 # openobserve_oncall_escalation_policy (Resource)
@@ -21,9 +21,9 @@ Every team has exactly one policy, which the server creates with the team. Creat
 
 Destroying the resource does not delete anything. It resets the policy to the server's built-in whole-team ladder (P1 at 0, 5 and 15 minutes, P2 at 0 and 15 minutes, P3 at 0 and 30 minutes, by email; P4 and P5 page nobody), which is also what a team without rotations starts with, with no destinations and the default L0 settings. The server treats that ladder as untouched, so the next change to the team's schedule replaces it with the rotation-based default. When the team itself is gone, the policy went with it and destroying only removes it from state.
 
-A `user_emails` entry must already be a member of the team, so reference the `openobserve_oncall_team_member` resources (or add `depends_on`) to create them first. Rotation IDs come from `openobserve_oncall_schedule`; the server does not check them, so a mistyped ID saves and pages nobody. While this policy names a rotation, the server refuses a schedule change that removes it: change the policy first, in its own apply.
+A `user_emails` entry must already be a member of the team, so reference the `openobserve_oncall_team_member` resources (or add `depends_on`) to create them first. Rotation IDs come from `openobserve_oncall_schedule` and must match exactly. The server does not check them when the policy is saved, so a mistyped ID pages nobody, and while this policy names a rotation the team's schedule does not have, the server refuses every change to that schedule. For the same reason, to remove a rotation the policy names, change the policy first, in its own apply.
 
-The server rewrites a ladder it considers its own when the team's rotations change (a schedule change, or a member added or removed): the whole-team ladder above, or a ladder with the same steps as its rotation-based default, whatever the channels. A policy configured that way can be changed by the server and show as a diff on the next plan; any other ladder is left alone.
+The server rewrites a ladder it considers its own when the team's rotations change (a schedule change, or a member added or removed): exactly the whole-team ladder above, or a ladder with the same steps as its rotation-based default, whatever the channels. A policy configured that way can be changed by the server and show as a diff on the next plan; any other ladder is left alone.
 
 ## Example Usage
 
@@ -169,7 +169,7 @@ Required:
 
 Optional:
 
-- `everyone_in_rotation_ids` (Set of String) Rotations of which everyone is paged, on shift or not, except those marked away.
+- `everyone_in_rotation_ids` (Set of String) Rotations of which everyone is paged, on shift or not, except those marked away who are not covering a shift.
 - `rotation_ids` (Set of String) Rotations whose on-call person is paged.
 - `user_emails` (Set of String) Team members paged by name; each must be a member of the team. A member marked away is skipped.
 - `whole_team` (Boolean) Whether every member of the team is paged. Defaults to `false`.

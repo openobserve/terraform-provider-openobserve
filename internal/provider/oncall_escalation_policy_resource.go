@@ -177,12 +177,13 @@ func (r *OncallEscalationPolicyResource) Schema(_ context.Context, _ resource.Sc
 			"is gone, the policy went with it and destroying only removes it from state.\n\n" +
 			"A `user_emails` entry must already be a member of the team, so reference the " +
 			"`openobserve_oncall_team_member` resources (or add `depends_on`) to create them first. Rotation " +
-			"IDs come from `openobserve_oncall_schedule`; the server does not check them, so a mistyped ID " +
-			"saves and pages nobody. While this policy names a rotation, the server refuses a schedule change " +
-			"that removes it: change the policy first, in its own apply.\n\n" +
+			"IDs come from `openobserve_oncall_schedule` and must match exactly. The server does not check " +
+			"them when the policy is saved, so a mistyped ID pages nobody, and while this policy names a rotation " +
+			"the team's schedule does not have, the server refuses every change to that schedule. For the same " +
+			"reason, to remove a rotation the policy names, change the policy first, in its own apply.\n\n" +
 			"The server rewrites a ladder it considers its own when the team's rotations change (a schedule " +
-			"change, or a member added or removed): the whole-team ladder above, or a ladder with the same steps " +
-			"as its rotation-based default, whatever the channels. A policy configured that way can be changed " +
+			"change, or a member added or removed): exactly the whole-team ladder above, or a ladder with the " +
+			"same steps as its rotation-based default, whatever the channels. A policy configured that way can be changed " +
 			"by the server and show as a diff on the next plan; any other ladder is left alone.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
@@ -333,7 +334,7 @@ func (r *OncallEscalationPolicyResource) Schema(_ context.Context, _ resource.Sc
 										Optional:    true,
 										ElementType: types.StringType,
 										Description: "Rotations of which everyone is paged, on shift or not, " +
-											"except those marked away.",
+											"except those marked away who are not covering a shift.",
 										Validators: []validator.Set{
 											setvalidator.SizeAtLeast(1),
 											setvalidator.ValueStringsAre(idValidators...),
@@ -422,9 +423,9 @@ func validateOncallPolicyRungs(ctx context.Context, list types.List, diags *diag
 			continue
 		}
 		var steps []OncallPolicyStepModel
-		diags.Append(rung.Steps.ElementsAs(ctx, &steps, false)...)
-		if diags.HasError() {
-			return
+		if d := rung.Steps.ElementsAs(ctx, &steps, false); d.HasError() {
+			diags.Append(d...)
+			continue
 		}
 		validateOncallPolicyChannels(rung, len(steps) > 0, at, diags)
 		lastAfter := int64(-1)

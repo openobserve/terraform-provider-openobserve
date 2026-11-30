@@ -14,6 +14,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
@@ -532,6 +533,13 @@ func TestOncallPolicyValidateConfig(t *testing.T) {
 			rungs: []attr.Value{oncallRung(1, []string{"sms", "voice"}, whole(0))},
 			want:  "Channels need email",
 		},
+		"sms without email on a rung that pages nobody": {
+			rungs: []attr.Value{oncallRung(5, []string{"sms"})},
+		},
+		"every rung is checked": {
+			rungs: []attr.Value{oncallRung(3, email, whole(0)), oncallRung(1, nil, whole(0))},
+			want:  "Rungs out of order|Missing channels",
+		},
 		"unknown target is not judged": {
 			rungs: []attr.Value{oncallRung(1, email, oncallStep(oncallStepSpec{after: 0, wholeTeamTF: types.BoolUnknown()}))},
 		},
@@ -593,5 +601,54 @@ func TestOncallPolicyApplyRechecksOrder(t *testing.T) {
 	}
 	if len(fake.puts) != 0 {
 		t.Errorf("nothing should be sent, got %d PUTs", len(fake.puts))
+	}
+}
+
+// An update replaces the whole policy, including clearing destinations.
+func TestOncallPolicyUpdateReplaces(t *testing.T) {
+	t.Parallel()
+	fake, client := newFakeOncallPolicies(t)
+	r := &OncallEscalationPolicyResource{client: client}
+	state, diags := createOncallPolicy(t, r, fullOncallPlan())
+	if diags.HasError() {
+		t.Fatalf("create: %v", diags)
+	}
+	plan := oncallPolicyPlan(oncallRung(2, []string{"email"}, oncallStep(oncallStepSpec{after: 60, wholeTeam: true})))
+	plan.ID, plan.OrgID = state.ID, state.OrgID
+	req, resp := updateRequest(t, r, plan, state, plan)
+	r.Update(context.Background(), req, resp)
+	if resp.Diagnostics.HasError() {
+		t.Fatalf("update: %v", resp.Diagnostics)
+	}
+	got := oncallPolicyState(t, resp.State)
+	if !got.Rungs.Equal(plan.Rungs) || len(got.Destinations.Elements()) != 0 {
+		t.Errorf("update: got %v %v", got.Rungs, got.Destinations)
+	}
+	last := fake.puts[len(fake.puts)-1]
+	if d, ok := last["destinations"].([]any); !ok || len(d) != 0 {
+		t.Errorf("destinations must be sent as [] to clear them, got %v", last["destinations"])
+	}
+}
+
+// Plans are only consistent because the server's defaults are planned:
+// destinations, whole_team, l0 and its fields must keep their defaults.
+func TestOncallPolicySchemaDefaults(t *testing.T) {
+	t.Parallel()
+	resp := &resource.SchemaResponse{}
+	(&OncallEscalationPolicyResource{}).Schema(context.Background(), resource.SchemaRequest{}, resp)
+	s := resp.Schema
+	l0 := s.Attributes["l0"].(schema.SingleNestedAttribute)
+	step := s.Blocks["rung"].(schema.ListNestedBlock).NestedObject.Blocks["step"].(schema.ListNestedBlock)
+	for name, has := range map[string]bool{
+		"destinations":       s.Attributes["destinations"].(schema.SetAttribute).Default != nil,
+		"l0":                 l0.Default != nil,
+		"l0.mode":            l0.Attributes["mode"].(schema.SingleNestedAttribute).Default != nil,
+		"l0.budget":          l0.Attributes["triage_budget_seconds"].(schema.Int64Attribute).Default != nil,
+		"l0.allow_promotion": l0.Attributes["allow_promotion"].(schema.BoolAttribute).Default != nil,
+		"step.whole_team":    step.NestedObject.Attributes["whole_team"].(schema.BoolAttribute).Default != nil,
+	} {
+		if !has {
+			t.Errorf("%s has no default", name)
+		}
 	}
 }
