@@ -423,7 +423,9 @@ var (
 
 // userMatchesPlan reports whether every profile value set in the plan came
 // back unchanged, which Terraform requires of the applied state. Values left
-// unset in the configuration are whatever the server reports.
+// unset in the configuration are whatever the server reports. is_external is
+// left out on purpose: an update never sends it, so waiting for it could only
+// add delay.
 func userMatchesPlan(planned, got UserResourceModel) bool {
 	for _, pair := range [][2]types.String{
 		{planned.Role, got.Role},
