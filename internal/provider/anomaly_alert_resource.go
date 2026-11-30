@@ -158,9 +158,9 @@ func (r *AnomalyAlertResource) Schema(_ context.Context, _ resource.SchemaReques
 				Computed: true,
 				Default:  stringdefault.StaticString("default"),
 				Description: "Alert folder holding this anomaly alert. Changing it moves the alert in place, through the " +
-					"same server call as moving it in the UI. On OpenObserve up to at least v1.2.0-rc1 that call does " +
-					"not move the alert's RBAC ownership record, so with RBAC enabled, folder-based permissions may still " +
-					"follow the old folder. Recreate the alert instead if that matters.",
+					"same server call as moving it in the UI. From OpenObserve v1.2.0 the move also moves the alert's " +
+					"folder-based permissions; on earlier releases it did not, so with RBAC enabled the permissions " +
+					"stayed with the old folder. Recreate the alert instead if that matters on an older server.",
 				Validators: []validator.String{stringvalidator.LengthAtLeast(1)},
 			},
 			"name": schema.StringAttribute{

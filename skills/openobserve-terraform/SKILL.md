@@ -208,8 +208,8 @@ check at an alert folder fails with an opaque
 `operator` entirely. Every other family uses them; this one rejects them.
 
 **A composite alert accepts no query or schedule.** No `stream_name`, no
-`query_condition`, no `period`, `frequency` or `threshold`. `silence` is the
-only scheduling attribute it takes.
+`query_condition`, no `period`, `frequency` or `threshold`. `silence` and
+`pending_period_sec` are the only scheduling attributes it takes.
 
 **A partition key cannot also be a secondary index field.** Keep the two lists
 disjoint.

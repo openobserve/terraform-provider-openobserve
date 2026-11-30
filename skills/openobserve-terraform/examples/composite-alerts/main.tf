@@ -7,7 +7,7 @@ terraform {
   required_providers {
     openobserve = {
       source  = "openobserve/openobserve"
-      version = "~> 1.4"
+      version = "~> 1.8"
     }
   }
 }
@@ -154,7 +154,9 @@ resource "openobserve_composite_alert" "unexplained_errors" {
 
 # --- 3. Nesting: a composite of composites, one level deep -------------------
 #
-# Depth 3 is rejected with composite_too_deep.
+# Depth 3 is rejected with composite_too_deep. This needs OpenObserve v1.2.0:
+# later releases refuse any composite child (child_is_composite), so on those,
+# remove this block and name the other composites' children directly.
 
 resource "openobserve_composite_alert" "checkout_unhealthy" {
   name         = "comp-checkout-unhealthy"
