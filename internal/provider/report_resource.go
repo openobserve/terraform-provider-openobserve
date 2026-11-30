@@ -227,16 +227,17 @@ func (r *ReportResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Optional: true,
 				Computed: true,
 				Default:  stringdefault.StaticString("UTC"),
-				Description: "IANA timezone a `cron` schedule is read in, such as `Europe/Berlin`. Defaults to " +
-					"`UTC`. When the server does not know the name, it uses `timezone_offset` instead.",
+				Description: "IANA timezone, such as `Europe/Berlin`, that a `cron` schedule is read in and that " +
+					"`align_time` aligns runs in. Defaults to `UTC`. When the server does not know the name, it " +
+					"uses `timezone_offset` instead.",
 			},
 			"timezone_offset": schema.Int64Attribute{
 				Optional: true,
 				Computed: true,
 				Default:  int64default.StaticInt64(0),
-				Description: "Fixed offset from UTC in minutes, between -1439 and 1439, used for a `cron` " +
-					"schedule when `timezone` is not a timezone the server knows. Defaults to 0. The UI stores " +
-					"the offset of `timezone` at the time of saving.",
+				Description: "Fixed offset from UTC in minutes, between -1439 and 1439, used in place of " +
+					"`timezone` when the server does not know that name. Defaults to 0. The UI stores the " +
+					"offset of `timezone` at the time of saving.",
 				Validators: []validator.Int64{int64validator.Between(-reportMaxTzOffset, reportMaxTzOffset)},
 			},
 			"emails": schema.SetAttribute{
@@ -281,10 +282,12 @@ func (r *ReportResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 							"second.",
 					},
 					"align_time": schema.BoolAttribute{
-						Optional:    true,
-						Computed:    true,
-						Default:     booldefault.StaticBool(true),
-						Description: "Align the data period to the schedule. Defaults to `true`, the server's default.",
+						Optional: true,
+						Computed: true,
+						Default:  booldefault.StaticBool(true),
+						Description: "Round each next run down to a multiple of the interval in `timezone`, so runs " +
+							"stay on the hour, day or week boundary instead of drifting with how long each run " +
+							"took. Ignored for `cron`. Defaults to `true`, the server's default.",
 					},
 				},
 			},
@@ -532,7 +535,16 @@ func (r *ReportResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 		return
 	}
 
-	if f := plan.Frequency; f != nil && f.Interval.IsUnknown() && knownAndSet(f.Type) {
+	// The defaults depend on other settings, so they are planned here rather
+	// than by a static default. They are planned whenever the configuration
+	// leaves the value out, so a change made in the UI shows as drift.
+	var config ReportResourceModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	if f, c := plan.Frequency, config.Frequency; f != nil && c != nil && c.Interval.IsNull() && knownAndSet(f.Type) {
 		interval := int64(1)
 		if t := f.Type.ValueString(); t == "once" || t == "cron" {
 			interval = 0
@@ -541,11 +553,11 @@ func (r *ReportResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 			types.Int64Value(interval))...)
 	}
 
-	if knownAndSet(plan.Dashboards) {
+	if knownAndSet(config.Dashboards) {
 		var dashboards []ReportDashboardModel
-		resp.Diagnostics.Append(plan.Dashboards.ElementsAs(ctx, &dashboards, false)...)
+		resp.Diagnostics.Append(config.Dashboards.ElementsAs(ctx, &dashboards, false)...)
 		for i, d := range dashboards {
-			if !d.Period.IsUnknown() || d.From.IsUnknown() || d.To.IsUnknown() {
+			if !d.Period.IsNull() || d.From.IsUnknown() || d.To.IsUnknown() {
 				continue
 			}
 			period := types.StringValue(reportDefaultPeriod)
@@ -559,7 +571,7 @@ func (r *ReportResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 
 	// The server sets the next run to `start` on every save, for every
 	// frequency but cron.
-	changed := req.State.Raw.IsNull() || !req.Plan.Raw.Equal(req.State.Raw)
+	changed := req.State.Raw.IsNull() || !resp.Plan.Raw.Equal(req.State.Raw)
 	if f := plan.Frequency; changed && f != nil && knownAndSet(f.Type) && f.Type.ValueString() != "cron" &&
 		knownAndSet(plan.Enabled) && plan.Enabled.ValueBool() {
 		if start, ok := parseRFC3339(plan.Start); ok && start.Before(time.Now()) {

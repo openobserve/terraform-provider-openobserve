@@ -114,8 +114,8 @@ resource "openobserve_report" "warm_cache" {
 - `image_preview` (Boolean) For PDF reports, also capture a PNG and show it in the email body. Defaults to `false`.
 - `message` (String) Text included in the body of the report email.
 - `org_id` (String) Organization identifier. Defaults to the provider's `org_id`.
-- `timezone` (String) IANA timezone a `cron` schedule is read in, such as `Europe/Berlin`. Defaults to `UTC`. When the server does not know the name, it uses `timezone_offset` instead.
-- `timezone_offset` (Number) Fixed offset from UTC in minutes, between -1439 and 1439, used for a `cron` schedule when `timezone` is not a timezone the server knows. Defaults to 0. The UI stores the offset of `timezone` at the time of saving.
+- `timezone` (String) IANA timezone, such as `Europe/Berlin`, that a `cron` schedule is read in and that `align_time` aligns runs in. Defaults to `UTC`. When the server does not know the name, it uses `timezone_offset` instead.
+- `timezone_offset` (Number) Fixed offset from UTC in minutes, between -1439 and 1439, used in place of `timezone` when the server does not know that name. Defaults to 0. The UI stores the offset of `timezone` at the time of saving.
 - `title` (String) Subject of the report email.
 
 ### Read-Only
@@ -163,7 +163,7 @@ Optional:
 
 Optional:
 
-- `align_time` (Boolean) Align the data period to the schedule. Defaults to `true`, the server's default.
+- `align_time` (Boolean) Round each next run down to a multiple of the interval in `timezone`, so runs stay on the hour, day or week boundary instead of drifting with how long each run took. Ignored for `cron`. Defaults to `true`, the server's default.
 - `cron` (String) For `type = "cron"` only, and required there: a cron expression with a seconds field, such as `0 0 9 * * 1` (09:00 every Monday), read in `timezone`. The seconds field must not start with `*`, which the server replaces with the current second.
 - `interval` (Number) Run every `interval` hours, days, weeks or months. Defaults to 1. The server stores 0 for `once` and `cron`, where it must not be set.
 - `type` (String) `once`, `hours`, `days`, `weeks`, `months` (counted as 30 days) or `cron`. Required.

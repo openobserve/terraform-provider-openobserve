@@ -470,33 +470,45 @@ func TestReportImport(t *testing.T) {
 	}
 }
 
-// ModifyPlan plans the interval and the period the server will store.
+// ModifyPlan plans the interval and the period the server will store when the
+// configuration leaves them out, also over a value read from the server, so
+// a change made in the UI shows as drift.
 func TestReportModifyPlan(t *testing.T) {
 	t.Parallel()
 	r := &ReportResource{}
 	for name, tc := range map[string]struct {
 		freqType     string
 		from, to     string
+		prior        bool
 		wantInterval int64
 		wantPeriod   types.String
 	}{
-		"weeks":    {"weeks", "", "", 1, types.StringValue("1w")},
-		"once":     {"once", "", "", 0, types.StringValue("1w")},
-		"absolute": {"cron", "2026-11-01T00:00:00Z", "2026-11-02T00:00:00Z", 0, types.StringNull()},
+		"weeks":         {"weeks", "", "", false, 1, types.StringValue("1w")},
+		"weeks drifted": {"weeks", "", "", true, 1, types.StringValue("1w")},
+		"once":          {"once", "", "", false, 0, types.StringValue("1w")},
+		"absolute":      {"cron", "2026-11-01T00:00:00Z", "2026-11-02T00:00:00Z", false, 0, types.StringNull()},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			plan := weeklyReport()
-			plan.Start = types.StringValue("2099-01-01T00:00:00Z")
-			plan.Frequency.Type = types.StringValue(tc.freqType)
-			plan.Frequency.Interval = types.Int64Unknown()
-			d := reportDashboard("d1", "", tc.from, tc.to).(types.Object)
-			attrs := d.Attributes()
-			attrs["period"] = types.StringUnknown()
-			plan.Dashboards = types.ListValueMust(reportDashboardObjType,
-				[]attr.Value{types.ObjectValueMust(reportDashboardAttrTy, attrs)})
+			build := func(interval types.Int64, period types.String) ReportResourceModel {
+				m := weeklyReport()
+				m.Start = types.StringValue("2099-01-01T00:00:00Z")
+				m.Frequency.Type = types.StringValue(tc.freqType)
+				m.Frequency.Interval = interval
+				attrs := reportDashboard("d1", "", tc.from, tc.to).(types.Object).Attributes()
+				attrs["period"] = period
+				m.Dashboards = types.ListValueMust(reportDashboardObjType,
+					[]attr.Value{types.ObjectValueMust(reportDashboardAttrTy, attrs)})
+				return m
+			}
+			plan := build(types.Int64Unknown(), types.StringUnknown())
+			if tc.prior {
+				// Nothing else changed: the plan carries what the last read found.
+				plan = build(types.Int64Value(3), types.StringValue("6h"))
+			}
 			p := tfValue(t, r, plan)
-			req := resource.ModifyPlanRequest{Plan: tfsdk.Plan(p), State: tfsdk.State{Schema: p.Schema,
+			c := tfValue(t, r, build(types.Int64Null(), types.StringNull()))
+			req := resource.ModifyPlanRequest{Plan: tfsdk.Plan(p), Config: tfsdk.Config(c), State: tfsdk.State{Schema: p.Schema,
 				Raw: tftypes.NewValue(p.Schema.Type().TerraformType(context.Background()), nil)}}
 			resp := &resource.ModifyPlanResponse{Plan: tfsdk.Plan(p)}
 			r.ModifyPlan(context.Background(), req, resp)
@@ -537,7 +549,7 @@ func TestReportModifyPlanWarnsOfPastStart(t *testing.T) {
 			plan.Enabled = types.BoolValue(tc.enabled)
 			plan.Frequency.Type = types.StringValue(tc.freqType)
 			p := tfValue(t, r, plan)
-			req := resource.ModifyPlanRequest{Plan: tfsdk.Plan(p), State: tfsdk.State{Schema: p.Schema,
+			req := resource.ModifyPlanRequest{Plan: tfsdk.Plan(p), Config: tfsdk.Config(p), State: tfsdk.State{Schema: p.Schema,
 				Raw: tftypes.NewValue(p.Schema.Type().TerraformType(context.Background()), nil)}}
 			resp := &resource.ModifyPlanResponse{Plan: tfsdk.Plan(p)}
 			r.ModifyPlan(context.Background(), req, resp)
@@ -552,7 +564,7 @@ func TestReportModifyPlanWarnsOfPastStart(t *testing.T) {
 	plan.Enabled = types.BoolValue(true)
 	p := tfValue(t, r, plan)
 	resp := &resource.ModifyPlanResponse{Plan: tfsdk.Plan(p)}
-	r.ModifyPlan(context.Background(), resource.ModifyPlanRequest{Plan: tfsdk.Plan(p), State: p}, resp)
+	r.ModifyPlan(context.Background(), resource.ModifyPlanRequest{Plan: tfsdk.Plan(p), Config: tfsdk.Config(p), State: p}, resp)
 	if resp.Diagnostics.WarningsCount() != 0 {
 		t.Errorf("warning on an unchanged report: %v", resp.Diagnostics)
 	}
