@@ -15,7 +15,8 @@ find out that a login page is broken at 3am when nobody is logged in to notice.
 ## Before anything else: the feature has to be on
 
 Synthetics routes are only registered when the server runs with
-`ZO_SYNTHETICS_ENABLED=true`. When it is off the paths are not merely
+`ZO_SYNTHETICS_ENABLED=true`, the default since OpenObserve v1.2.0-rc1 (older
+releases default to `false`). When it is off the paths are not merely
 forbidden, they do not exist, so every request answers `404` and the failure
 looks identical to a missing check.
 

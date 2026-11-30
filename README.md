@@ -255,8 +255,9 @@ also need a server feature switched on: incident integrations need
 an open-source or older server, or with the feature off, these return a
 diagnostic saying so.
 
-‡ Requires the server to run with `ZO_SYNTHETICS_ENABLED=true`. The routes are
-not registered when it is off, so the provider turns the resulting 404 into a
+‡ Requires synthetics on the server: `ZO_SYNTHETICS_ENABLED`, on by default
+since OpenObserve v1.2.0-rc1 (set it to `true` on older releases). The routes
+are not registered when it is off, so the provider turns the resulting 404 into a
 diagnostic that says the feature is disabled.
 
 ## Documentation

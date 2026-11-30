@@ -16,7 +16,8 @@ Two questions decide most of the work:
 2. **Is this open source or Enterprise, which version, and which features are
    switched on?** The inventory below marks each resource. In short: roles and
    groups need Enterprise with OpenFGA; synthetics and status pages need
-   `ZO_SYNTHETICS_ENABLED=true` on either edition; anomaly alerts, downtimes,
+   synthetics on, on either edition (`ZO_SYNTHETICS_ENABLED`, on by default
+   since v1.2.0-rc1, off by default before); anomaly alerts, downtimes,
    on-call, incident integrations, regex patterns, cipher keys, fleet, the
    password policy and alert calibration need Enterprise; incident
    integrations also need `O2_INCIDENTS_ENABLED=true`. Streams, dashboards,
@@ -120,7 +121,8 @@ needs Terraform 1.0+ or any OpenTofu version.
 † Enterprise with OpenFGA (`ZO_OPENFGA_ENABLED=true`). On open source these
 return a diagnostic naming the feature, not a bare HTTP 403.
 
-‡ Requires `ZO_SYNTHETICS_ENABLED=true`. When it is off the routes are not
+‡ Requires `ZO_SYNTHETICS_ENABLED`, on by default since OpenObserve v1.2.0-rc1
+and off by default before it. When it is off the routes are not
 registered at all, so every path answers 404 and a missing check is
 indistinguishable from a disabled feature. The provider detects this and says
 which it is.
@@ -247,7 +249,7 @@ schedule.** `ZO_SYNTHETICS_MAX_CHECK_BUDGET_SECS` (840s) bounds
 `combos x (attempts x per_attempt + retries x wait_before_retry_secs)`. Running
 a check hourly does not buy it more room than running it every minute.
 
-**Operators mean different things in the four places they appear**, and
+**Operators mean different things in the five places they appear**, and
 conflating them is the easiest way to write an alert that will not apply:
 
 | Where | Word operators? | `value` |

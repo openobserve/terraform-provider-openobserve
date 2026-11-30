@@ -9,7 +9,8 @@ Verified against a live server running with `ZO_SYNTHETICS_ENABLED=true`.
 ## The feature flag comes first
 
 Synthetics routes are only registered when the server runs with
-`ZO_SYNTHETICS_ENABLED=true`. When off, the paths do not exist, so every
+`ZO_SYNTHETICS_ENABLED=true`, the default since OpenObserve v1.2.0-rc1 (older
+releases default to `false`). When off, the paths do not exist, so every
 request answers `404`, and a missing check is indistinguishable from a disabled
 feature by status code alone.
 

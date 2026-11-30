@@ -237,7 +237,7 @@ resource "openobserve_folder" "reliability" {
 | `dashboards` (default) | `openobserve_dashboard` | Both |
 | `alerts` | `openobserve_alert`, `openobserve_composite_alert`, `openobserve_anomaly_alert`, **and `openobserve_slo`** | Both |
 | `reports` | `openobserve_report` | Both |
-| `synthetics` | `openobserve_synthetic` | Both, with `ZO_SYNTHETICS_ENABLED=true` |
+| `synthetics` | `openobserve_synthetic` | Both, with `ZO_SYNTHETICS_ENABLED=true` (the default since v1.2.0-rc1) |
 | `downtimes` | `openobserve_downtime` | Enterprise v1.2.0-rc1 or later (provider 1.6.0+) |
 
 Status pages, saved views, fleets and regex patterns take no folder.

@@ -1,6 +1,7 @@
 # Synthetic monitoring: probing from outside, and notifying when it fails.
 #
-# Requires the server to run with ZO_SYNTHETICS_ENABLED=true, and at least one
+# Requires synthetics on the server (ZO_SYNTHETICS_ENABLED, on by default since
+# OpenObserve v1.2.0-rc1; set it to true on older releases), and at least one
 # registered probe location. Without a location every check saves and then never
 # runs.
 #

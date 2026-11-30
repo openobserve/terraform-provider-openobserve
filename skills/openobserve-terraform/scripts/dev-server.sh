@@ -5,12 +5,12 @@
 # lifecycle at the bottom of this file is what actually catches problems.
 #
 #   ./dev-server.sh start     start the container and print the exports
+#   ./dev-server.sh stop      stop and remove it, discarding all data
+#   ./dev-server.sh env       print the exports for an already-running instance
 #
 # OO_DEV_EDITION=enterprise starts OpenObserve Enterprise v1.2.0 instead, with
 # synthetics and incident integrations switched on (on-call, fleet and alert
 # calibration are on by default), for the resources that need Enterprise.
-#   ./dev-server.sh stop      stop and remove it, discarding all data
-#   ./dev-server.sh env       print the exports for an already-running instance
 #
 set -euo pipefail
 

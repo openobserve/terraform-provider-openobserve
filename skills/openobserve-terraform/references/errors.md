@@ -14,7 +14,6 @@ distinctive fragment; the surrounding text varies by version.
 | `stream already exists` | Creating a stream that ingestion already created | None. The provider adopts it |
 | `stream [x] is being deleted` | Retried destroy; deletion is asynchronous | None. Treated as success |
 | `partition key [x] cannot also be a secondary index field` | Field in both lists | Keep `partition_keys` and `index_fields` disjoint |
-| `stream settings could not be found` | Settings PUT against a stream that does not exist | Create the stream first |
 | `Stream <name> not found` (404) | Creating an alert on a stream that does not exist | Declare the stream, or wait for ingestion to create it |
 | `stream not found` (404) on a DELETE for a stream that exists | The delete endpoint does not normalize the name, unlike every other stream endpoint | Delete by the stored name, which is `effective_name`. The provider resolves this for you |
 
@@ -122,7 +121,7 @@ appends an explanation to each.
 |---|---|---|
 | `Function already exist` (400) | Creating a function whose name is taken | The create endpoint refuses to overwrite. The provider adopts by updating; a raw call needs PUT |
 | `has N pipeline dependencies` (409) | Deleting a function a pipeline uses | Destroy the pipeline first. Reference `openobserve_function.<x>.name` so Terraform orders it |
-| `Destination is currently used by pipeline` (409) | Deleting a destination a pipeline sends to | Destroy the pipeline first, or remove its remote_stream node |
+| `'<name>' is used by 1 pipeline (<pipeline>)` (409; older releases: `Destination is currently used by pipeline`) | Deleting a destination a pipeline sends to | Destroy the pipeline first, or remove its remote_stream node |
 | `A realtime pipeline with same source stream already exists` | Two realtime pipelines on one stream | A stream can source only one. Extend the existing pipeline |
 | `Destination URL blocked by SSRF guard` | The destination host does not resolve | The endpoint is resolved when saved, so it has to exist by apply time |
 | `there must be more than 1 node and at least 1 edge` | A graph with nothing in it | A pipeline needs a source and somewhere for records to go |
@@ -315,7 +314,7 @@ These come from the provider, but only once it has talked to the server.
 | `config.steps[n]: 'fill' step requires a 'value'` | `fill` and `select` both need one |
 | `FOREIGN KEY constraint failed` / SQLite `787` on a synthetic **create** | The folder is the wrong type. A check needs `folder_type = "synthetics"`; an `alerts` folder fails with this instead of anything naming the folder |
 | `FOREIGN KEY constraint failed` / SQLite `787` on a synthetic **update** | The update body must carry `folder_id`. The provider does this; seeing it means a provider bug |
-| A bare `404` on every synthetics path | The feature is off. The routes are not registered unless `ZO_SYNTHETICS_ENABLED=true`, so this is indistinguishable from a missing check by status alone. The provider adds a diagnostic saying so |
+| A bare `404` on every synthetics path | The feature is off. The routes are not registered unless `ZO_SYNTHETICS_ENABLED=true` (the default since v1.2.0-rc1; `false` before), so this is indistinguishable from a missing check by status alone. The provider adds a diagnostic saying so |
 | `Stream settings may not reflect the latest write` (warning) | A re-read failed during the post-write wait, so state is from an earlier read. Plan again; anything outstanding shows as a change |
 | `The server did not keep the folder icon` | Folder `icon` on a server older than v1.0.0, which drops it silently. A warning on create, an error on update. Upgrade the server, or remove `icon` |
 
