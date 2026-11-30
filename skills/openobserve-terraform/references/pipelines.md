@@ -17,7 +17,7 @@ references:
 {"code":409,"message":"Warning: Function 'redact_email' has 1 pipeline dependencies.
  Please remove these pipelines first: [{\"id\":\"749786...\",\"name\":\"redact_pii\"}]"}
 
-{"code":409,"message":"Destination is currently used by pipeline: ship_audit"}
+{"code":409,"message":"'ship_audit_dest' is used by 1 pipeline (ship_audit)"}
 ```
 
 **Reference the resource, never the literal name.** That is what makes Terraform

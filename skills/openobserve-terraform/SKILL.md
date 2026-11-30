@@ -1,6 +1,6 @@
 ---
 name: openobserve-terraform
-description: Write, review, and debug Terraform or OpenTofu configuration for OpenObserve using the openobserve/openobserve provider. Covers streams, folders, dashboards, alerts (SQL, PromQL, aggregation, SLO, composite), service level objectives, pipelines, VRL functions, pipeline destinations, synthetic monitoring, ingestion tokens, users, service accounts, roles, and groups, plus import, drift, and decoding OpenObserve API errors. Use whenever a task involves the openobserve Terraform provider, an openobserve_* resource or data source, or managing OpenObserve configuration as code.
+description: Write, review, and debug Terraform or OpenTofu configuration for OpenObserve using the openobserve/openobserve provider. Covers streams, folders, dashboards, alerts (SQL, PromQL, aggregation, SLO, composite, anomaly), downtimes, service level objectives, on-call (teams, schedules, escalation policies, routing, incident integrations), status pages, scheduled reports, saved views, pipelines, VRL functions, pipeline destinations, synthetic monitoring, ingestion tokens, sensitive-data redaction and cipher keys, fleet management for OpenTelemetry collectors, organization and password settings, users, service accounts, roles, and groups, plus import, drift, and decoding OpenObserve API errors. Use whenever a task involves the openobserve Terraform provider, an openobserve_* resource or data source, or managing OpenObserve configuration as code.
 ---
 
 # OpenObserve Terraform provider
@@ -13,10 +13,16 @@ stated, it is because the server rejected the alternative.
 Two questions decide most of the work:
 
 1. **Which resource?** See the inventory below.
-2. **Is this open source or Enterprise, and which features are switched on?**
-   Roles and groups need Enterprise with OpenFGA. Synthetics needs
-   `ZO_SYNTHETICS_ENABLED=true` on either edition. Everything else, including
-   SLOs, works on both with no flag.
+2. **Is this open source or Enterprise, which version, and which features are
+   switched on?** The inventory below marks each resource. In short: roles and
+   groups need Enterprise with OpenFGA; synthetics and status pages need
+   synthetics on, on either edition (`ZO_SYNTHETICS_ENABLED`, on by default
+   since v1.2.0-rc1, off by default before); anomaly alerts, downtimes,
+   on-call, incident integrations, regex patterns, cipher keys, fleet, the
+   password policy and alert calibration need Enterprise; incident
+   integrations also need `O2_INCIDENTS_ENABLED=true`. Streams, dashboards,
+   alerts, SLOs, pipelines, reports, saved views and organization settings
+   work on both editions with no flag.
 
 If the answer to either is unclear from the task, read the relevant reference
 file before writing HCL. Guessing at the shape of `query_condition`, an SLO
@@ -30,7 +36,7 @@ terraform {
   required_providers {
     openobserve = {
       source  = "openobserve/openobserve"
-      version = "~> 1.4"
+      version = "~> 1.8"
     }
   }
 }
@@ -45,8 +51,11 @@ provider "openobserve" {
 
 Prefer the environment for credentials: `OPENOBSERVE_ENDPOINT`,
 `OPENOBSERVE_USERNAME`, `OPENOBSERVE_PASSWORD`, `OPENOBSERVE_ORG_ID`. Every
-resource takes an optional `org_id` that falls back to the provider's, and it is
-`RequiresReplace` everywhere because an object cannot move between organizations.
+resource except two takes an optional `org_id` that falls back to the
+provider's, and it is `RequiresReplace` because an object cannot move between
+organizations. The exceptions: `openobserve_organization` has no `org_id`, and
+`openobserve_password_policy` lives on the `_meta` organization, defaults to
+it, and accepts nothing else.
 
 The provider is published to both registries:
 
@@ -58,41 +67,77 @@ needs Terraform 1.0+ or any OpenTofu version.
 
 ## Resource inventory
 
-18 resources:
+42 resources:
 
 | Resource | Purpose |
 |---|---|
 | `openobserve_organization` | Organizations. Create and rename only; there is no delete API |
+| `openobserve_org_settings` | An organization's settings. Only the attributes set are managed |
 | `openobserve_stream` | Streams: retention, partitioning, indexing |
-| `openobserve_folder` | Folders for dashboards and alerts. SLOs live in **alert** folders |
+| `openobserve_folder` | Folders for dashboards, alerts, reports, synthetics and downtimes. SLOs live in **alert** folders |
 | `openobserve_dashboard` | A dashboard from a JSON document, any schema version |
+| `openobserve_saved_view` | A saved view of the logs, traces or metrics explorer |
+| `openobserve_report` | A scheduled dashboard report, by email or cache-only |
 | `openobserve_user` | Users and their membership of an organization |
 | `openobserve_service_account` | Service accounts with API tokens and rotation |
 | `openobserve_role` † | Custom roles and their permissions |
 | `openobserve_group` † | User groups and the roles they grant |
+| `openobserve_password_policy` § | The instance-wide password policy, on the `_meta` organization |
 | `openobserve_alert_template` | Notification message templates |
 | `openobserve_alert_destination` | Webhook, email, and SNS destinations |
 | `openobserve_alert` | Scheduled and real-time alerts (SQL, PromQL, aggregation, SLO) |
 | `openobserve_composite_alert` | Alerts that combine other alerts through a boolean expression |
+| `openobserve_anomaly_alert` § | Alerts on values that leave a band trained from history |
+| `openobserve_alert_calibration_config` § | How often alert calibration reviews an organization's alerts |
+| `openobserve_downtime` § | Maintenance windows that mute alerts and checks and correct SLOs |
 | `openobserve_slo` | Service level objectives |
+| `openobserve_oncall_team` § | An on-call team |
+| `openobserve_oncall_team_member` § | One person on a team |
+| `openobserve_oncall_schedule` § | A team's rotations and shift rules (one per team) |
+| `openobserve_oncall_escalation_policy` § | Who a team pages, when, and how (one per team) |
+| `openobserve_oncall_team_channel` § | The destinations a team's pages post to |
+| `openobserve_oncall_ownership_rule` § | A team's claim on services or other dimensions |
+| `openobserve_oncall_routing_config` § | The organization's default team |
+| `openobserve_incident_integration` § | An endpoint Grafana, Alertmanager or any webhook sender uses to open incidents |
 | `openobserve_function` | VRL or JavaScript transforms used by pipelines |
 | `openobserve_pipeline_destination` | An external endpoint a pipeline forwards to |
 | `openobserve_pipeline` | A graph that transforms records in flight |
 | `openobserve_ingestion_token` | A credential for a collector or agent sending data in |
+| `openobserve_regex_pattern` § | A regex pattern for sensitive-data redaction |
+| `openobserve_stream_pattern_association` § | A pattern applied to one stream field, with its policy |
+| `openobserve_cipher_key` § | A key for the `encrypt` and `decrypt` SQL functions |
 | `openobserve_synthetic` ‡ | An HTTP, TCP, TLS, SSH, or browser check run from probe locations |
+| `openobserve_status_page` ‡ | A public status page built from synthetic checks |
+| `openobserve_status_page_domain` ‡§ | A custom domain for a status page |
+| `openobserve_fleet` § | A fleet of OpenTelemetry collectors |
+| `openobserve_fleet_config` § | A collector configuration, published as immutable versions |
+| `openobserve_fleet_token` § | An enrollment token for collectors |
+| `openobserve_fleet_settings` § | An organization's fleet defaults (one per organization) |
 
-33 data sources: singular and plural forms of the above, plus
+37 data sources: singular and plural forms of most of the above, plus
 `openobserve_user_roles`, `openobserve_resources` †,
-`openobserve_composite_alert_references`, `openobserve_pipelines`, and
-`openobserve_synthetic_locations` ‡.
+`openobserve_composite_alert_references`, `openobserve_pipelines`,
+`openobserve_ingestion_tokens`, `openobserve_rum_token`,
+`openobserve_synthetic_locations` ‡, `openobserve_oncall_team(s)` § and
+`openobserve_oncall_schedule_presets` §.
 
 † Enterprise with OpenFGA (`ZO_OPENFGA_ENABLED=true`). On open source these
 return a diagnostic naming the feature, not a bare HTTP 403.
 
-‡ Requires `ZO_SYNTHETICS_ENABLED=true`. When it is off the routes are not
+‡ Requires `ZO_SYNTHETICS_ENABLED`, on by default since OpenObserve v1.2.0-rc1
+and off by default before it. When it is off the routes are not
 registered at all, so every path answers 404 and a missing check is
 indistinguishable from a disabled feature. The provider detects this and says
 which it is.
+
+§ Requires OpenObserve Enterprise: v1.1.0 or later for anomaly alerts,
+v1.2.0-rc1 or later for downtimes, and v1.2.0 or later for on-call, incident
+integrations, fleet, status page domains, the password policy and alert
+calibration. Regex patterns, pattern associations and cipher keys are older
+Enterprise features; the provider is tested against v1.2.0. On-call, fleet
+and alert calibration are on by default; incident integrations need
+`O2_INCIDENTS_ENABLED=true`. Against open source, an older release, or a server
+with the feature off, these return a diagnostic saying which.
 
 Every resource supports `terraform import`.
 
@@ -105,11 +150,18 @@ purpose; do not reconstruct their content from memory.
 |---|---|
 | Streams, retention, partitioning, folders | `references/streams-and-folders.md` |
 | Dashboards, panel JSON, chart bindings | `references/dashboards.md` |
-| Any alert: SQL, PromQL, aggregation, thresholds, scheduling, per-group | `references/alerts.md` |
+| Any alert: SQL, PromQL, aggregation, thresholds, scheduling, per-group, recovery | `references/alerts.md` |
 | Alerts that combine other alerts | `references/composite-alerts.md` |
+| Anomaly alerts | `references/anomaly-alerts.md` |
+| Downtimes and maintenance windows | `references/downtimes.md` |
+| On-call teams, schedules, escalation, routing, incident integrations | `references/oncall.md` |
 | SLOs, indicators, error budgets, burn-rate alerts | `references/slos.md` |
 | Pipelines, VRL functions, pipeline destinations | `references/pipelines.md` |
 | Synthetic checks, the check budget, browser journeys | `references/synthetics.md` |
+| Status pages, scheduled reports, saved views | `references/status-pages-and-reports.md` |
+| Regex redaction patterns, stream associations, cipher keys | `references/data-protection.md` |
+| Fleet management for OpenTelemetry collectors | `references/fleet.md` |
+| Organization settings, password policy, alert calibration, RUM token | `references/org-settings.md` |
 | Ingestion tokens, and why they cannot be deleted | `references/ingestion-tokens.md` |
 | Users, service accounts, roles, groups, permissions | `references/iam.md` |
 | Importing existing objects, or a plan that will not settle | `references/import-and-drift.md` |
@@ -157,15 +209,15 @@ found`. In a live system ingestion creates streams; in a fresh org, declare them
 so `folder_id` on an `openobserve_slo` refers to a folder with
 `folder_type = "alerts"`. Synthetics *do* have their own type, and pointing a
 check at an alert folder fails with an opaque
-`FOREIGN KEY constraint failed (787)`. The four types are `dashboards`,
-`alerts`, `reports`, `synthetics`.
+`FOREIGN KEY constraint failed (787)`. The five types are `dashboards`,
+`alerts`, `reports`, `synthetics` and `downtimes`.
 
 **An SLO alert has no count gate.** Omit `trigger_condition.threshold` and
 `operator` entirely. Every other family uses them; this one rejects them.
 
 **A composite alert accepts no query or schedule.** No `stream_name`, no
-`query_condition`, no `period`, `frequency` or `threshold`. `silence` is the
-only scheduling attribute it takes.
+`query_condition`, no `period`, `frequency` or `threshold`. `silence` and
+`pending_period_sec` are the only scheduling attributes it takes.
 
 **A partition key cannot also be a secondary index field.** Keep the two lists
 disjoint.
@@ -203,7 +255,7 @@ schedule.** `ZO_SYNTHETICS_MAX_CHECK_BUDGET_SECS` (840s) bounds
 `combos x (attempts x per_attempt + retries x wait_before_retry_secs)`. Running
 a check hourly does not buy it more room than running it every minute.
 
-**Operators mean different things in the four places they appear**, and
+**Operators mean different things in the five places they appear**, and
 conflating them is the easiest way to write an alert that will not apply:
 
 | Where | Word operators? | `value` |
@@ -230,6 +282,41 @@ operator, an unrecognized top-level key, `{}`, or the UI's
 
 **`pending_period_sec` is a top-level alert attribute**, a sibling of
 `trigger_condition`, not a field inside it.
+
+**Some resources take over something the server already has.** A team's
+schedule and escalation policy exist as soon as the team does, and an
+organization has exactly one routing config, fleet settings, alert calibration
+config, set of org settings, and (on `_meta`) password policy. These resources
+adopt and overwrite on create rather than failing. Destroy differs and is worth
+checking per resource: the schedule saves an empty schedule, the escalation
+policy goes back to the server's whole-team ladder, the routing config clears
+the default team, and `openobserve_password_policy`,
+`openobserve_fleet_settings` and `openobserve_alert_calibration_config` leave
+the server's values alone unless `reset_on_destroy = true`.
+`openobserve_org_settings` only ever drops from state.
+
+**On-call is built in dependency order, and references are what enforce it.**
+A member must be on the team before a shift rule names them, a policy names
+rotations by the `id` given in the schedule, and the server refuses to delete a
+team that is the routing default or that an alert names. Build
+shift-rule `members` from the member resources, reference rotation IDs through
+`openobserve_oncall_schedule.x.rotation[n].id`, and reference
+`openobserve_oncall_team.x.id` everywhere; Terraform then creates and destroys
+in an order the server accepts.
+
+**Emails are compared ignoring case, and the configured spelling is kept.**
+The server lowercases emails, so `Jane@Example.com` in configuration is
+`jane@example.com` on the server. Users, on-call members, and role and group
+memberships all match case-insensitively and keep what you wrote, so the
+server's lowercase spelling never shows up as a diff.
+
+**A read right after a write can be stale on a cluster.** Several OpenObserve
+caches refresh in the background on every node, including the one that took
+the write. The provider retries the read-back after writes to users, streams
+and stream pattern associations until the planned values show up, for up to
+15 seconds (30 for associations). If a value still has not shown up by then,
+the apply fails (for users, with an error naming the value), and running apply
+again finishes the change.
 
 ## Verifying work
 

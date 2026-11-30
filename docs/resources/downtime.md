@@ -99,7 +99,7 @@ resource "openobserve_downtime" "weekend_batch" {
 
 - `condition` (String) Dimension condition, as a JSON document; build it with `jsonencode()`. It narrows every target whose module has dimensions (all but synthetics) to the items it matches. A pair is `{type = "pair", key = "service", operator = "=", value = "checkout"}`, with `operator` `=` or `!=`, and a `value` that may end in `*` to match a prefix. A group is `{type = "group", op = "and", items = [...]}`, with `op` `and` or `or`.
 
-Keys must be written exactly, with no surrounding spaces. The server lowercases values, so `Checkout` matches `checkout`, and every way to satisfy the condition must include an `=` pair: `!=` alone cannot silence everything. Keys are the semantic dimensions of the organization (such as `service` or `env`); the server refuses a key it does not know.
+Keys must be written exactly, with no surrounding spaces. The server lowercases values, so `Checkout` matches `checkout`, and every way to satisfy the condition must include an `=` pair: `!=` alone cannot silence everything. Keys are the semantic dimensions of the organization (such as `service` or `environment`); the server refuses a key it does not know.
 - `folder_id` (String) Downtime folder that holds the downtime, from an `openobserve_folder` with `folder_type = "downtimes"`. Defaults to `default`. Changing it moves the downtime in place.
 - `notifications` (Block, Optional) Announce the downtime's events to alert destinations. Omit it to announce nothing. (see [below for nested schema](#nestedblock--notifications))
 - `org_id` (String) Organization identifier. Defaults to the provider's `org_id`.

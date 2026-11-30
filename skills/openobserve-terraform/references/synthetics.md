@@ -9,7 +9,8 @@ Verified against a live server running with `ZO_SYNTHETICS_ENABLED=true`.
 ## The feature flag comes first
 
 Synthetics routes are only registered when the server runs with
-`ZO_SYNTHETICS_ENABLED=true`. When off, the paths do not exist, so every
+`ZO_SYNTHETICS_ENABLED=true`, the default since OpenObserve v1.2.0-rc1 (older
+releases default to `false`). When off, the paths do not exist, so every
 request answers `404`, and a missing check is indistinguishable from a disabled
 feature by status code alone.
 
@@ -84,11 +85,19 @@ as a JSON document rather than five sets of modelled blocks. Use `jsonencode`:
 
 ```hcl
 config = jsonencode({
-  method        = "GET"
-  expect_status = 200
-  timeout_ms    = 10000
+  method     = "GET"
+  timeout_ms = 10000
+  assertions = [
+    { field = "status_code", operator = "eq", value = 200 },
+  ]
 })
 ```
+
+An HTTP check asserts through `assertions`: `field` is `status_code`, `body`
+or `response_time_ms`, and `operator` is `eq`, `ne`, `lt`, `gt`, `contains` or
+`not_contains`; anything else is refused when the check is saved. Unknown keys
+elsewhere in an HTTP `config` are dropped silently, so a made-up setting such
+as `expect_status` leaves the check asserting nothing.
 
 The provider compares `config` as JSON, not text, so key reordering and
 server-side defaults do not read as drift. A check with no type-specific

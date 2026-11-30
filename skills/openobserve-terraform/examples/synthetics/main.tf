@@ -1,6 +1,7 @@
 # Synthetic monitoring: probing from outside, and notifying when it fails.
 #
-# Requires the server to run with ZO_SYNTHETICS_ENABLED=true, and at least one
+# Requires synthetics on the server (ZO_SYNTHETICS_ENABLED, on by default since
+# OpenObserve v1.2.0-rc1; set it to true on older releases), and at least one
 # registered probe location. Without a location every check saves and then never
 # runs.
 #
@@ -11,7 +12,7 @@ terraform {
   required_providers {
     openobserve = {
       source  = "openobserve/openobserve"
-      version = "~> 1.4"
+      version = "~> 1.8"
     }
   }
 }
@@ -74,9 +75,11 @@ resource "openobserve_synthetic" "api_up" {
   # nothing. The provider compares this as JSON, so server-side key reordering
   # and defaults do not read as drift.
   config = jsonencode({
-    method        = "GET"
-    expect_status = 200
-    timeout_ms    = 10000
+    method     = "GET"
+    timeout_ms = 10000
+    assertions = [
+      { field = "status_code", operator = "eq", value = 200 },
+    ]
   })
 
   retries = 2

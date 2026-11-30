@@ -198,7 +198,7 @@ func (r *DowntimeResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 					"`Checkout` matches `checkout`, and every " +
 					"way to satisfy the condition must include an `=` pair: `!=` alone cannot silence " +
 					"everything. Keys are the semantic dimensions of the organization (such as `service` or " +
-					"`env`); the server refuses a key it does not know.",
+					"`environment`); the server refuses a key it does not know.",
 			},
 			"show_banner": schema.BoolAttribute{
 				Optional:    true,

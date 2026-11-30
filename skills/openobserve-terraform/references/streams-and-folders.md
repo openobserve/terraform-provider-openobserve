@@ -9,7 +9,7 @@ resource "openobserve_stream" "app_logs" {
   name        = "app_logs"
   stream_type = "logs" # logs | metrics | traces | metadata
 
-  data_retention        = 30  # days; 0 inherits the cluster default
+  data_retention        = 30  # days; 0 inherits the default (see below)
   max_query_range       = 168 # hours; 0 is unlimited
   full_text_search_keys = ["message"]
   index_fields          = ["level"]
@@ -22,6 +22,16 @@ resource "openobserve_stream" "app_logs" {
   ]
 }
 ```
+
+### `data_retention = 0` inherits a default
+
+On OpenObserve v1.2.0, `0` means the cluster-wide default
+(`ZO_COMPACT_DATA_RETENTION_DAYS`). Releases after v1.2.0 add per-organization
+retention defaults on Enterprise, and there `0` inherits the organization's
+default for the stream type when one is set (this is what the provider's schema
+documents; it cannot be checked against v1.2.0). So the same configuration can
+keep data for a different number of days after a server upgrade. Set a number of days explicitly when the
+retention matters.
 
 ### Create-or-adopt
 
@@ -88,6 +98,32 @@ a stream that plainly exists.
 Sending absolute arrays is rejected. The provider GETs current settings, diffs
 against the configuration, and sends the difference, which is why this resource
 reads before every write.
+
+### The read after a write can be stale
+
+OpenObserve serves stream settings from a cache it refreshes in the background
+([openobserve/openobserve#14982](https://github.com/openobserve/openobserve/issues/14982)),
+so the read that follows a settings update can return the settings from before
+it. Applying many streams at once made this easy to hit as:
+
+> `Provider produced inconsistent result after apply` ...
+> `.enable_distinct_fields: was cty.True, but now cty.False.`
+
+Since provider 1.4.2 the provider re-reads with backoff, for up to 15 seconds,
+until every configured value shows up. A setting the server genuinely changed
+or rejected is still reported, just after that wait. If a re-read fails
+part-way, state is taken from the last successful read and the apply warns
+`Stream settings may not reflect the latest write`; the next plan shows anything
+still outstanding.
+
+### Other resources that write stream settings
+
+`openobserve_stream_pattern_association` (sensitive data redaction, see
+`data-protection.md`) adds its entry to the same settings document through the
+same `{add, remove}` endpoint. The server does not merge concurrent updates, so
+set the association's `stream_name` from `openobserve_stream.x.name`: the
+interpolation makes Terraform write the stream first. Deleting a stream removes
+all of its pattern associations.
 
 ### Read and write shapes differ
 
@@ -180,7 +216,7 @@ The import ID is `{org_id}/{stream_type}/{name}`.
 
 ## 2. Folders
 
-Folders group dashboards, alerts, reports and synthetics.
+Folders group dashboards, alerts, reports, synthetics and downtimes.
 
 ```hcl
 resource "openobserve_folder" "platform" {
@@ -194,7 +230,17 @@ resource "openobserve_folder" "reliability" {
 }
 ```
 
-`folder_type` is one of `dashboards`, `alerts`, `reports`, `synthetics`.
+`folder_type` is one of five values, and each holds one kind of object:
+
+| `folder_type` | Holds | Edition |
+|---|---|---|
+| `dashboards` (default) | `openobserve_dashboard` | Both |
+| `alerts` | `openobserve_alert`, `openobserve_composite_alert`, `openobserve_anomaly_alert`, **and `openobserve_slo`** | Both |
+| `reports` | `openobserve_report` | Both |
+| `synthetics` | `openobserve_synthetic` | Both, with `ZO_SYNTHETICS_ENABLED=true` (the default since v1.2.0-rc1) |
+| `downtimes` | `openobserve_downtime` | Enterprise v1.2.0-rc1 or later (provider 1.6.0+) |
+
+Status pages, saved views, fleets and regex patterns take no folder.
 
 > **SLOs live in alert folders.** There is no SLO folder type. An
 > `openobserve_slo` takes a `folder_id` from an `openobserve_folder` with
@@ -205,6 +251,35 @@ resource "openobserve_folder" "reliability" {
 > `FOREIGN KEY constraint failed (787)` that names nothing useful.
 
 `folder_type` is `RequiresReplace`: a folder cannot change what it holds.
+
+### Icons
+
+```hcl
+resource "openobserve_folder" "databases" {
+  name = "Databases"
+  icon = "o2:redis" # or a Unicode emoji
+}
+```
+
+`icon` (provider 1.7.0, OpenObserve v1.0.0 or later) is what the UI shows beside
+the folder name: an emoji or an OpenObserve icon reference such as `o2:redis`.
+The server stores it as written and checks nothing.
+
+It follows the "unset keeps the server's value" rule:
+
+- **Unset**, the provider keeps whatever icon the folder has, so one picked in
+  the UI survives an unrelated change. This needs care, because the folder
+  update **replaces the whole folder**: the provider reads the current icon just
+  before each update and sends it back. Before 1.7.0 any update through
+  Terraform, a rename for example, removed the icon.
+- **Set**, it is managed, and a change made elsewhere shows as drift.
+- **`""`** removes the icon.
+
+A server older than v1.0.0 drops the field without an error. The provider
+reports `The server did not keep the folder icon`, as a warning on create (so
+the folder is not tainted) and an error on update.
+
+The `openobserve_folder` and `openobserve_folders` data sources report `icon`.
 
 ### Wire details
 
