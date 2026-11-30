@@ -16,7 +16,8 @@ import (
 // with the team (and on the first read of a team that has none), so there is
 // no create or delete: GET and PUT /api/{org_id}/oncall/teams/{team_id}/policy
 // read and replace it. On-call is an OpenObserve Enterprise feature that first
-// shipped in v1.2.0; an open-source server answers 403 "Not Supported".
+// shipped in v1.2.0. The routes exist only on an enterprise build with on-call
+// enabled; any other server answers 404 for them.
 //
 // A PUT replaces `rungs` wholesale. `destinations` and `l0` are left as they
 // are when absent, so the provider always sends both.
@@ -127,10 +128,11 @@ func oncallPolicyResetBody() oncallPolicyWriteAPI {
 var errOncallPolicyUnsupported = errors.New("on-call is not available on this server")
 
 // oncallPolicyUnsupportedOr wraps err as errOncallPolicyUnsupported when it is
-// the answer of a server that has no on-call: 403 "Not Supported" from an
-// open-source build, or a 404 for the route itself from an older release or
-// a server with on-call switched off. A 404 naming the team ("on-call team
-// `x` not found") is a missing team on a server that has the API.
+// the answer of a server that has no on-call: a 404 for the route itself from
+// an open-source build, an older release or a server with on-call switched
+// off, or the 403 "Not Supported" the handlers keep for a non-enterprise
+// build. A 404 naming the team ("on-call team `x` not found") is a missing
+// team on a server that has the API.
 func oncallPolicyUnsupportedOr(err error) error {
 	var apiErr *apiError
 	if !errors.As(err, &apiErr) {
@@ -156,10 +158,15 @@ func isOncallTeamNotFound(err error) bool {
 // diagnostic that says what is wrong and how to fix it.
 func oncallPolicyErrorDiag(action string, err error) (string, string) {
 	if errors.Is(err, errOncallPolicyUnsupported) {
-		return "On-call requires OpenObserve Enterprise v1.2.0 or later",
-			"The server has no on-call API. On-call is an OpenObserve Enterprise feature that first shipped in " +
-				"v1.2.0 and must be enabled on the server, so this resource cannot be used against an open-source " +
-				"deployment, an older release, or a server with on-call switched off.\n\n" + err.Error()
+		detail := "The server has no on-call API. On-call is an OpenObserve Enterprise feature that first shipped " +
+			"in v1.2.0 and must be enabled on the server, so this resource cannot be used against an open-source " +
+			"deployment, an older release, or a server with on-call switched off."
+		if strings.Contains(err.Error(), "Organization not found") {
+			// The server gives the same answer for an organization it does not have.
+			detail += " The server answers the same \"Organization not found\" for an organization that does " +
+				"not exist, so check `org_id` too."
+		}
+		return "On-call requires OpenObserve Enterprise v1.2.0 or later", detail + "\n\n" + err.Error()
 	}
 	var apiErr *apiError
 	if errors.As(err, &apiErr) {

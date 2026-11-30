@@ -159,7 +159,7 @@ func oncallPolicyL0Value(l OncallPolicyL0API) types.Object {
 
 func (r *OncallEscalationPolicyResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	defaults := oncallPolicyL0Defaults()
-	idValidators := []validator.String{stringvalidator.LengthAtLeast(1), trimmedStringValidator{}}
+	idValidators := []validator.String{oncallPolicyNotBlankValidator{}}
 	resp.Schema = schema.Schema{
 		Description: "Manages an OpenObserve on-call team's escalation policy: for each alert priority, who is " +
 			"paged, when, and on which channels, plus how the AI SRE agent (L0) relates to the paging.\n\n" +
@@ -179,7 +179,11 @@ func (r *OncallEscalationPolicyResource) Schema(_ context.Context, _ resource.Sc
 			"`openobserve_oncall_team_member` resources (or add `depends_on`) to create them first. Rotation " +
 			"IDs come from `openobserve_oncall_schedule`; the server does not check them, so a mistyped ID " +
 			"saves and pages nobody. While this policy names a rotation, the server refuses a schedule change " +
-			"that removes it: change the policy first, in its own apply.",
+			"that removes it: change the policy first, in its own apply.\n\n" +
+			"The server rewrites a ladder it considers its own when the team's rotations change (a schedule " +
+			"change, or a member added or removed): the whole-team ladder above, or a ladder with the same steps " +
+			"as its rotation-based default, whatever the channels. A policy configured that way can be changed " +
+			"by the server and show as a diff on the next plan; any other ladder is left alone.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:      true,
@@ -225,7 +229,7 @@ func (r *OncallEscalationPolicyResource) Schema(_ context.Context, _ resource.Sc
 						Default:  objectdefault.StaticValue(oncallPolicyL0ModeValue(defaults.Mode)),
 						Description: "The agent's mode per priority: `parallel` (it investigates while the page " +
 							"goes out), `gate` (the page is held for the triage budget or until the verdict), `only` " +
-							"(it investigates and nobody is paged) or `off`.",
+							"(it investigates; legal only for P4 and P5) or `off` (it does not run).",
 						Attributes: map[string]schema.Attribute{
 							"p1": schema.StringAttribute{
 								Optional: true, Computed: true, Default: stringdefault.StaticString(defaults.Mode.P1),
@@ -244,8 +248,9 @@ func (r *OncallEscalationPolicyResource) Schema(_ context.Context, _ resource.Sc
 							},
 							"p4": schema.StringAttribute{
 								Optional: true, Computed: true, Default: stringdefault.StaticString(defaults.Mode.P4),
-								Description: "P4 and P5, which page nobody: `only` (the default) or `off`.",
-								Validators:  []validator.String{stringvalidator.OneOf("only", "off")},
+								Description: "P4 and P5: `only` (the default) or `off`. These priorities cannot be held " +
+									"for the agent, and a rung for them with steps still pages.",
+								Validators: []validator.String{stringvalidator.OneOf("only", "off")},
 							},
 						},
 					},
@@ -311,7 +316,8 @@ func (r *OncallEscalationPolicyResource) Schema(_ context.Context, _ resource.Sc
 									"after_seconds": schema.Int64Attribute{
 										Required: true,
 										Description: "Delay from when the page opened, in seconds: `0` pages at once, " +
-											"`300` after five minutes.",
+											"`300` after five minutes. The server stores microseconds; a delay set " +
+											"outside Terraform to a fraction of a second reads back rounded down.",
 										Validators: []validator.Int64{int64validator.Between(0, oncallPolicyMaxAfterSeconds)},
 									},
 									"rotation_ids": schema.SetAttribute{
@@ -588,6 +594,12 @@ func (r *OncallEscalationPolicyResource) ImportState(ctx context.Context, req re
 	if !found {
 		org, teamID = r.client.DefaultOrgID(), req.ID
 	}
+	if org == "" && !found {
+		resp.Diagnostics.AddError("Missing organization",
+			"The import ID is a bare team ID, and the provider has no `org_id`. Import as `{org_id}/{team_id}`, "+
+				"or set `org_id` on the provider block (or the OPENOBSERVE_ORG_ID environment variable).")
+		return
+	}
 	if org == "" || teamID == "" || strings.Contains(teamID, "/") {
 		resp.Diagnostics.AddError("Invalid import ID",
 			"Import ID must be `{org_id}/{team_id}`, or a bare `{team_id}` for the provider's organization.")
@@ -844,4 +856,23 @@ func oncallPolicyBoolOr(v types.Bool, d bool) bool {
 		return v.ValueBool()
 	}
 	return d
+}
+
+// oncallPolicyNotBlankValidator refuses an empty or all-whitespace string,
+// which the server refuses for a rotation ID or an email; it stores any
+// other value as sent.
+type oncallPolicyNotBlankValidator struct{}
+
+func (oncallPolicyNotBlankValidator) Description(context.Context) string {
+	return "must not be empty or only whitespace"
+}
+
+func (v oncallPolicyNotBlankValidator) MarkdownDescription(ctx context.Context) string {
+	return v.Description(ctx)
+}
+
+func (oncallPolicyNotBlankValidator) ValidateString(_ context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if knownAndSet(req.ConfigValue) && strings.TrimSpace(req.ConfigValue.ValueString()) == "" {
+		resp.Diagnostics.AddAttributeError(req.Path, "Blank value", "The value must not be empty or only whitespace.")
+	}
 }

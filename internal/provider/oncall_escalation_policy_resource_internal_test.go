@@ -31,8 +31,11 @@ type fakeOncallPolicies struct {
 	mu       sync.Mutex
 	policies map[string]map[string]any
 	puts     []map[string]any
-	// edition answers every route with 403 "Not Supported" when "oss", and
-	// with a bare 404 when "off", as a server without the on-call routes.
+	// edition answers every route with a bare 404 when "off", as a server
+	// without the on-call routes (open source, older, or on-call disabled);
+	// with 403 "Not Supported" when "oss", the handlers' non-enterprise
+	// answer; with 404 "Organization not found" when "noorg"; and with a
+	// permission 403 when "forbidden".
 	edition string
 }
 
@@ -67,6 +70,12 @@ func (f *fakeOncallPolicies) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	case "off":
 		http.Error(w, "", http.StatusNotFound)
+		return
+	case "noorg":
+		http.Error(w, "Organization not found", http.StatusNotFound)
+		return
+	case "forbidden":
+		http.Error(w, `{"code":403,"message":"Forbidden"}`, http.StatusForbidden)
 		return
 	}
 	rest, ok := strings.CutPrefix(r.URL.Path, "/api/default/oncall/teams/")
@@ -545,5 +554,44 @@ func TestOncallPolicyValidateConfig(t *testing.T) {
 				t.Errorf("want %q, got %v", tc.want, summaries)
 			}
 		})
+	}
+}
+
+// An unknown organization gets the same 404 as a server without on-call, so
+// the diagnostic names org_id too; a permission 403 is not "unsupported".
+func TestOncallPolicyErrorDiagnostics(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct{ summary, detail string }{
+		"noorg":     {"Enterprise v1.2.0", "check `org_id`"},
+		"forbidden": {"permission denied", "on-call configuration access"},
+	}
+	for edition, want := range cases {
+		fake, client := newFakeOncallPolicies(t)
+		fake.edition = edition
+		r := &OncallEscalationPolicyResource{client: client}
+		_, diags := createOncallPolicy(t, r, fullOncallPlan())
+		if !diags.HasError() || !strings.Contains(diags.Errors()[0].Summary(), want.summary) ||
+			!strings.Contains(diags.Errors()[0].Detail(), want.detail) {
+			t.Errorf("%s: want %q / %q, got %v", edition, want.summary, want.detail, diags)
+		}
+	}
+}
+
+// A rung order that was unknown at validation is checked again at apply,
+// before anything is sent: written out of order it would read back sorted,
+// which Terraform reports as an inconsistent result.
+func TestOncallPolicyApplyRechecksOrder(t *testing.T) {
+	t.Parallel()
+	fake, client := newFakeOncallPolicies(t)
+	r := &OncallEscalationPolicyResource{client: client}
+	email := []string{"email"}
+	whole := oncallStep(oncallStepSpec{after: 0, wholeTeam: true})
+	plan := oncallPolicyPlan(oncallRung(2, email, whole), oncallRung(1, email, whole))
+	_, diags := createOncallPolicy(t, r, plan)
+	if !diags.HasError() || diags.Errors()[0].Summary() != "Rungs out of order" {
+		t.Errorf("want Rungs out of order, got %v", diags)
+	}
+	if len(fake.puts) != 0 {
+		t.Errorf("nothing should be sent, got %d PUTs", len(fake.puts))
 	}
 }

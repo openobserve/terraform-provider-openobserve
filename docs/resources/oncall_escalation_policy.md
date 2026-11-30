@@ -8,6 +8,7 @@ description: |-
   Every team has exactly one policy, which the server creates with the team. Creating this resource adopts that policy and overwrites it with the configuration; there is no separate create. The configuration owns the whole policy: rungs that are not configured are removed, destinations defaults to none, and l0 defaults to the server's defaults.
   Destroying the resource does not delete anything. It resets the policy to the server's built-in whole-team ladder (P1 at 0, 5 and 15 minutes, P2 at 0 and 15 minutes, P3 at 0 and 30 minutes, by email; P4 and P5 page nobody), which is also what a team without rotations starts with, with no destinations and the default L0 settings. The server treats that ladder as untouched, so the next change to the team's schedule replaces it with the rotation-based default. When the team itself is gone, the policy went with it and destroying only removes it from state.
   A user_emails entry must already be a member of the team, so reference the openobserve_oncall_team_member resources (or add depends_on) to create them first. Rotation IDs come from openobserve_oncall_schedule; the server does not check them, so a mistyped ID saves and pages nobody. While this policy names a rotation, the server refuses a schedule change that removes it: change the policy first, in its own apply.
+  The server rewrites a ladder it considers its own when the team's rotations change (a schedule change, or a member added or removed): the whole-team ladder above, or a ladder with the same steps as its rotation-based default, whatever the channels. A policy configured that way can be changed by the server and show as a diff on the next plan; any other ladder is left alone.
 ---
 
 # openobserve_oncall_escalation_policy (Resource)
@@ -21,6 +22,8 @@ Every team has exactly one policy, which the server creates with the team. Creat
 Destroying the resource does not delete anything. It resets the policy to the server's built-in whole-team ladder (P1 at 0, 5 and 15 minutes, P2 at 0 and 15 minutes, P3 at 0 and 30 minutes, by email; P4 and P5 page nobody), which is also what a team without rotations starts with, with no destinations and the default L0 settings. The server treats that ladder as untouched, so the next change to the team's schedule replaces it with the rotation-based default. When the team itself is gone, the policy went with it and destroying only removes it from state.
 
 A `user_emails` entry must already be a member of the team, so reference the `openobserve_oncall_team_member` resources (or add `depends_on`) to create them first. Rotation IDs come from `openobserve_oncall_schedule`; the server does not check them, so a mistyped ID saves and pages nobody. While this policy names a rotation, the server refuses a schedule change that removes it: change the policy first, in its own apply.
+
+The server rewrites a ladder it considers its own when the team's rotations change (a schedule change, or a member added or removed): the whole-team ladder above, or a ladder with the same steps as its rotation-based default, whatever the channels. A policy configured that way can be changed by the server and show as a diff on the next plan; any other ladder is left alone.
 
 ## Example Usage
 
@@ -130,7 +133,7 @@ Optional:
 - `allow_promotion` (Boolean) Whether the agent may raise a page's priority. Defaults to `true`.
 - `allow_suppress` (Boolean) Whether a high confidence verdict may silence the page. Defaults to `false`.
 - `max_promotion_steps` (Number) How many priority levels one verdict may raise a page by. Defaults to 2.
-- `mode` (Attributes) The agent's mode per priority: `parallel` (it investigates while the page goes out), `gate` (the page is held for the triage budget or until the verdict), `only` (it investigates and nobody is paged) or `off`. (see [below for nested schema](#nestedatt--l0--mode))
+- `mode` (Attributes) The agent's mode per priority: `parallel` (it investigates while the page goes out), `gate` (the page is held for the triage budget or until the verdict), `only` (it investigates; legal only for P4 and P5) or `off` (it does not run). (see [below for nested schema](#nestedatt--l0--mode))
 - `triage_budget_seconds` (Number) How long a gated page is held for the agent's verdict, 30 to 600 seconds. Defaults to 90.
 
 <a id="nestedatt--l0--mode"></a>
@@ -141,7 +144,7 @@ Optional:
 - `p1` (String) P1: `parallel` (the default) or `off`. A P1 page is never held.
 - `p2` (String) P2: `gate` (the default), `parallel` or `off`.
 - `p3` (String) P3: `gate` (the default), `parallel` or `off`.
-- `p4` (String) P4 and P5, which page nobody: `only` (the default) or `off`.
+- `p4` (String) P4 and P5: `only` (the default) or `off`. These priorities cannot be held for the agent, and a rung for them with steps still pages.
 
 
 
@@ -162,7 +165,7 @@ Optional:
 
 Required:
 
-- `after_seconds` (Number) Delay from when the page opened, in seconds: `0` pages at once, `300` after five minutes.
+- `after_seconds` (Number) Delay from when the page opened, in seconds: `0` pages at once, `300` after five minutes. The server stores microseconds; a delay set outside Terraform to a fraction of a second reads back rounded down.
 
 Optional:
 
