@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -154,8 +155,9 @@ func (r *OncallRoutingConfigResource) Delete(ctx context.Context, req resource.D
 
 func (r *OncallRoutingConfigResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	org := req.ID
-	if org == "" {
-		org = r.client.DefaultOrgID()
+	if org == "" || strings.Contains(org, "/") {
+		resp.Diagnostics.AddError("Invalid import ID", "Import ID must be the organization identifier, such as `default`.")
+		return
 	}
 	cfg, err := r.client.GetOncallRoutingConfig(ctx, org)
 	if err != nil {

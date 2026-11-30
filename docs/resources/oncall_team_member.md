@@ -51,7 +51,7 @@ resource "openobserve_oncall_team_member" "payments" {
 
 ### Read-Only
 
-- `id` (String) Resource ID in the format `{team_id}/{user_email}`.
+- `id` (String) Resource ID in the format `{team_id}/{user_email}`, with the email lowercased.
 
 ## Import
 

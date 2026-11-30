@@ -539,8 +539,17 @@ func TestOncallTeamMemberKeepsSpellingAndDeletes(t *testing.T) {
 	}
 	var got OncallTeamMemberResourceModel
 	oncallMustNoErr(t, "create", oncallCreate(t, r, plan, &got))
-	if got.UserEmail.ValueString() != "Jane@Example.com" || got.ID.ValueString() != teamID+"/Jane@Example.com" {
+	if got.UserEmail.ValueString() != "Jane@Example.com" || got.ID.ValueString() != teamID+"/jane@example.com" {
 		t.Errorf("create: %+v", got)
+	}
+	// A change of case alone is an in-place update whose planned ID (kept
+	// from state) must come back unchanged.
+	recased := got
+	recased.UserEmail = types.StringValue("JANE@example.com")
+	var upd OncallTeamMemberResourceModel
+	oncallMustNoErr(t, "update", oncallUpdate(t, r, recased, got, &upd))
+	if upd.ID != got.ID || upd.UserEmail.ValueString() != "JANE@example.com" {
+		t.Errorf("update: %+v", upd)
 	}
 	if fake.members[teamID][0] != "jane@example.com" {
 		t.Errorf("fake did not lowercase: %v", fake.members[teamID])
@@ -680,6 +689,19 @@ func TestOncallOwnershipRuleLifecycle(t *testing.T) {
 	if !imp.Dimensions.Equal(next.Dimensions) || imp.TeamID != b.ID {
 		t.Errorf("import: %+v", imp)
 	}
+
+	// The old team was replaced and took the rule with it: an update that
+	// repoints the rule creates it again under a new ID.
+	delete(fake.rules, ruleID)
+	again := updated
+	again.TeamID = a.ID
+	again.ID = types.StringUnknown()
+	var recreated OncallOwnershipRuleResourceModel
+	oncallMustNoErr(t, "update after the rule vanished", oncallUpdate(t, r, again, updated, &recreated))
+	if recreated.ID.ValueString() == ruleID || recreated.ID.IsUnknown() || fake.rules[recreated.ID.ValueString()] == nil {
+		t.Errorf("want a new rule, got %+v", recreated)
+	}
+	updated = recreated
 
 	oncallMustNoErr(t, "delete", oncallDelete(t, r, updated))
 	var read OncallOwnershipRuleResourceModel

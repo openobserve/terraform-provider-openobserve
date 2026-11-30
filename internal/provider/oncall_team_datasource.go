@@ -5,11 +5,13 @@ import (
 	"fmt"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/datasourcevalidator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -69,6 +71,7 @@ func (d *OncallTeamDataSource) Schema(_ context.Context, _ datasource.SchemaRequ
 				Optional:    true,
 				Computed:    true,
 				Description: "Team ID. Supply this or `name`.",
+				Validators:  []validator.String{stringvalidator.LengthAtLeast(1)},
 			},
 			"org_id": schema.StringAttribute{
 				Optional:    true,
@@ -79,6 +82,7 @@ func (d *OncallTeamDataSource) Schema(_ context.Context, _ datasource.SchemaRequ
 				Optional:    true,
 				Computed:    true,
 				Description: "Team name, matched exactly. Supply this or `id`.",
+				Validators:  []validator.String{stringvalidator.LengthAtLeast(1)},
 			},
 			"timezone":    schema.StringAttribute{Computed: true, Description: "IANA timezone of the team."},
 			"description": schema.StringAttribute{Computed: true, Description: "Description of the team."},

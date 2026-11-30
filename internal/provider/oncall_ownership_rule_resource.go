@@ -58,7 +58,7 @@ func (r *OncallOwnershipRuleResource) Schema(_ context.Context, _ resource.Schem
 			"id": schema.StringAttribute{
 				Computed:      true,
 				Description:   "Server-assigned rule ID.",
-				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+				PlanModifiers: []planmodifier.String{oncallRuleIDModifier{}},
 			},
 			"org_id": schema.StringAttribute{
 				Optional:    true,
@@ -205,12 +205,17 @@ func (r *OncallOwnershipRuleResource) Update(ctx context.Context, req resource.U
 		return
 	}
 	rule, err := r.client.UpdateOncallOwnershipRule(ctx, org, state.ID.ValueString(), body)
+	if oncallCoreMissing(err) && !plan.ID.Equal(state.ID) {
+		// Repointed at a team that replaced the old one: deleting the old team
+		// deleted this rule with it, so it is created anew. The planned ID is
+		// unknown in exactly this case (oncallRuleIDModifier).
+		rule, err = r.client.CreateOncallOwnershipRule(ctx, org, body)
+	}
 	if err != nil {
 		summary, detail := oncallCoreErrorDiag("updating", "on-call ownership rule", err)
 		resp.Diagnostics.AddError(summary, detail)
 		return
 	}
-	plan.ID = state.ID
 	plan.OrgID = types.StringValue(org)
 	applyOncallOwnershipRule(ctx, rule, &plan, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
@@ -256,6 +261,32 @@ func (r *OncallOwnershipRuleResource) ImportState(ctx context.Context, req resou
 	}
 	applyOncallOwnershipRule(ctx, rule, &state, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+}
+
+// oncallRuleIDModifier keeps the rule ID from state, except when team_id
+// changes: the old team may be replaced in the same apply, and deleting a
+// team deletes its rules, so the update may have to create the rule again
+// under a new ID.
+type oncallRuleIDModifier struct{}
+
+func (oncallRuleIDModifier) Description(context.Context) string {
+	return "Keeps the rule ID unless team_id changes."
+}
+
+func (m oncallRuleIDModifier) MarkdownDescription(ctx context.Context) string {
+	return m.Description(ctx)
+}
+
+func (oncallRuleIDModifier) PlanModifyString(ctx context.Context, req planmodifier.StringRequest, resp *planmodifier.StringResponse) {
+	if req.StateValue.IsNull() || req.Plan.Raw.IsNull() || !req.PlanValue.IsUnknown() {
+		return
+	}
+	var planTeam, stateTeam types.String
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("team_id"), &planTeam)...)
+	resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("team_id"), &stateTeam)...)
+	if planTeam.Equal(stateTeam) {
+		resp.PlanValue = req.StateValue
+	}
 }
 
 // applyOncallOwnershipRule copies a rule into m, keeping the prior

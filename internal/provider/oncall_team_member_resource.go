@@ -60,7 +60,7 @@ func (r *OncallTeamMemberResource) Schema(_ context.Context, _ resource.SchemaRe
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:      true,
-				Description:   "Resource ID in the format `{team_id}/{user_email}`.",
+				Description:   "Resource ID in the format `{team_id}/{user_email}`, with the email lowercased.",
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"org_id": schema.StringAttribute{
@@ -121,7 +121,7 @@ func (r *OncallTeamMemberResource) Create(ctx context.Context, req resource.Crea
 		return
 	}
 	plan.OrgID = types.StringValue(org)
-	plan.ID = types.StringValue(teamID + "/" + email)
+	plan.ID = oncallMemberID(teamID, email)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -148,7 +148,7 @@ func (r *OncallTeamMemberResource) Read(ctx context.Context, req resource.ReadRe
 	}
 	state.OrgID = types.StringValue(org)
 	state.UserEmail = keepEmailSpelling(state.UserEmail, m.UserEmail)
-	state.ID = types.StringValue(state.TeamID.ValueString() + "/" + state.UserEmail.ValueString())
+	state.ID = oncallMemberID(state.TeamID.ValueString(), state.UserEmail.ValueString())
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
@@ -162,7 +162,7 @@ func (r *OncallTeamMemberResource) Update(ctx context.Context, req resource.Upda
 		return
 	}
 	plan.OrgID = state.OrgID
-	plan.ID = types.StringValue(plan.TeamID.ValueString() + "/" + plan.UserEmail.ValueString())
+	plan.ID = oncallMemberID(plan.TeamID.ValueString(), plan.UserEmail.ValueString())
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -215,7 +215,7 @@ func (r *OncallTeamMemberResource) ImportState(ctx context.Context, req resource
 	}
 	userEmail := keepEmailSpelling(types.StringValue(email), m.UserEmail)
 	state := OncallTeamMemberResourceModel{
-		ID:        types.StringValue(teamID + "/" + userEmail.ValueString()),
+		ID:        oncallMemberID(teamID, userEmail.ValueString()),
 		OrgID:     types.StringValue(org),
 		TeamID:    types.StringValue(teamID),
 		UserEmail: userEmail,
@@ -226,6 +226,12 @@ func (r *OncallTeamMemberResource) ImportState(ctx context.Context, req resource
 // oncallEmailRE is a loose email shape; the server checks the address is a
 // user of the organization. A `/` is refused because it would split the ID.
 var oncallEmailRE = regexp.MustCompile(`^[^\s/@]+@[^\s/@]+$`)
+
+// oncallMemberID is the resource ID of a membership. The email is lowercased,
+// as the server stores it, so a change of its case alone keeps the ID.
+func oncallMemberID(teamID, email string) types.String {
+	return types.StringValue(teamID + "/" + strings.ToLower(email))
+}
 
 // oncallFindMember finds a member by email, ignoring case as the server does.
 func oncallFindMember(roster []OncallTeamMemberAPI, email string) *OncallTeamMemberAPI {
