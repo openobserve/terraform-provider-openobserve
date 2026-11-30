@@ -52,8 +52,13 @@ func (r *OncallOwnershipRuleResource) Schema(_ context.Context, _ resource.Schem
 			"as `{service = \"checkout\"}`. An alert that does not name its own `oncall_team` pages the team whose " +
 			"rule matches its dimensions most specifically; what no rule claims goes to the default team of " +
 			"`openobserve_oncall_routing_config`.\n\n" + oncallEnterpriseNote + "\n\n" +
-			"Only one rule may claim a given path; the server refuses a second one (409). Deleting a team " +
-			"deletes its rules with it.",
+			"Only one rule in the organization may claim a given path, whichever team it belongs to. The server " +
+			"refuses a create or an update whose path equals another rule's with 409: \"<team> already owns " +
+			"this path\" when that rule belongs to another team, and \"This team already owns this path\" " +
+			"when it belongs to the same team. Paths are compared exactly after the server trims dimension " +
+			"names and trims and lowercases values, ignoring order; a wildcard value is not compared by what " +
+			"it matches, so `service = \"pay-*\"` and `service = \"pay\"` can be claimed by different rules. " +
+			"Deleting a team deletes its rules with it.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:      true,

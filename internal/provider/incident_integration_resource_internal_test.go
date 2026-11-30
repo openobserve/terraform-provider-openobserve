@@ -339,6 +339,43 @@ func TestIncidentIntegrationUpdate(t *testing.T) {
 	}
 }
 
+// A rename onto a name another integration uses is refused before the PATCH,
+// which the server would answer with a 500 and the raw database error.
+func TestIncidentIntegrationUpdateNameTaken(t *testing.T) {
+	t.Parallel()
+	fake, client := newFakeIncidentIntegrations(t)
+	r := &IncidentIntegrationResource{client: client}
+	if _, diags := createIncidentIntegration(t, r, incidentIntegrationPlan("tf_a")); diags.HasError() {
+		t.Fatalf("create a: %v", diags)
+	}
+	state, diags := createIncidentIntegration(t, r, incidentIntegrationPlan("tf_b"))
+	if diags.HasError() {
+		t.Fatalf("create b: %v", diags)
+	}
+	fake.calls = nil
+	next := state
+	next.Name = types.StringValue("tf_a")
+	req, resp := updateRequest(t, r, next, state, next)
+	r.Update(context.Background(), req, resp)
+	if !resp.Diagnostics.HasError() || !strings.Contains(resp.Diagnostics.Errors()[0].Detail(), "already used by integration int1") {
+		t.Fatalf("want a name-used diagnostic, got %v", resp.Diagnostics)
+	}
+	for _, c := range fake.calls {
+		if strings.HasPrefix(c, "PATCH") {
+			t.Errorf("a refused rename must not be sent: %v", fake.calls)
+		}
+	}
+
+	// Keeping the name while other attributes change is not a conflict.
+	next = state
+	next.Enabled = types.BoolValue(false)
+	req, resp = updateRequest(t, r, next, state, next)
+	r.Update(context.Background(), req, resp)
+	if resp.Diagnostics.HasError() {
+		t.Errorf("update keeping the name: %v", resp.Diagnostics)
+	}
+}
+
 // An update of an integration deleted outside Terraform fails rather than
 // reporting a PATCH that changed nothing.
 func TestIncidentIntegrationUpdateMissing(t *testing.T) {

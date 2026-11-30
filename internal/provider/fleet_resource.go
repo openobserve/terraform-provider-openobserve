@@ -313,6 +313,8 @@ func (r *FleetResource) Create(ctx context.Context, req resource.CreateRequest, 
 			resp.Diagnostics.AddError(summary, detail)
 			// The fleet exists. Record it, so Terraform marks it tainted and
 			// replaces it, rather than leaving it on the server untracked.
+			// The overrides were not applied, so state has none.
+			plan.Settings = nil
 			resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 			return
 		}

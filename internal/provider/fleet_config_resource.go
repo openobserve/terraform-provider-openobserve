@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -193,10 +194,27 @@ func (r *FleetConfigResource) ModifyPlan(ctx context.Context, req resource.Modif
 		resp.Diagnostics.AddAttributeError(path.Root("yaml"), "Invalid collector configuration",
 			fmt.Sprintf("OpenObserve refuses to publish this configuration:\n%s", strings.Join(errs, "\n")))
 	}
-	if warns := formatFleetConfigIssues(issues, "warning"); len(warns) > 0 {
-		resp.Diagnostics.AddAttributeWarning(path.Root("yaml"), "Collector configuration warnings",
-			fmt.Sprintf("OpenObserve publishes this configuration, with warnings:\n%s", strings.Join(warns, "\n")))
+	warns := formatFleetConfigIssues(issues, "warning")
+	key := fleetConfigWarningKey{client: r.client, org: org, yaml: plan.YAML.ValueString()}
+	if len(warns) == 0 {
+		fleetConfigPlanWarnings.Delete(key)
+		return
 	}
+	fleetConfigPlanWarnings.Store(key, strings.Join(warns, "\n"))
+	resp.Diagnostics.AddAttributeWarning(path.Root("yaml"), "Collector configuration warnings",
+		fmt.Sprintf("OpenObserve publishes this configuration, with warnings:\n%s", strings.Join(warns, "\n")))
+}
+
+// fleetConfigPlanWarnings holds, by client, org and YAML, the validation
+// warnings ModifyPlan last reported. Terraform plans again during the apply,
+// in the same provider process, so the publish that follows can leave out
+// warnings that apply already showed: the server validates a publish exactly
+// as it validates a plan.
+var fleetConfigPlanWarnings sync.Map
+
+type fleetConfigWarningKey struct {
+	client    *Client
+	org, yaml string
 }
 
 // fleetConfigPublishes reports whether applying plan over state publishes a
@@ -241,7 +259,7 @@ func (r *FleetConfigResource) Create(ctx context.Context, req resource.CreateReq
 		resp.Diagnostics.AddError(summary, detail)
 		return
 	}
-	addFleetPublishWarnings(warnings, &resp.Diagnostics)
+	r.addPublishWarnings(org, plan.YAML.ValueString(), warnings, &resp.Diagnostics)
 	plan.OrgID = types.StringValue(org)
 	plan.ID = types.StringValue(org + "/" + id)
 	plan.LatestVersion = types.Int64Value(version)
@@ -293,7 +311,7 @@ func (r *FleetConfigResource) Update(ctx context.Context, req resource.UpdateReq
 			resp.Diagnostics.AddError(summary, detail)
 			return
 		}
-		addFleetPublishWarnings(warnings, &resp.Diagnostics)
+		r.addPublishWarnings(org, plan.YAML.ValueString(), warnings, &resp.Diagnostics)
 		plan.LatestVersion = types.Int64Value(version)
 	}
 	r.refresh(ctx, org, &plan, &resp.Diagnostics)
@@ -419,9 +437,16 @@ func fleetPublishErrorDiag(id string, err error) (string, string) {
 	return fleetErrorDiag("publishing", "fleet configuration", err)
 }
 
-func addFleetPublishWarnings(warnings FleetConfigIssues, diags *diag.Diagnostics) {
-	if lines := formatFleetConfigIssues(warnings, "warning"); len(lines) > 0 {
-		diags.AddAttributeWarning(path.Root("yaml"), "Collector configuration published with warnings",
-			strings.Join(lines, "\n"))
+// addPublishWarnings reports the warnings of a publish, unless the plan of
+// the same apply already reported exactly these for the same YAML.
+func (r *FleetConfigResource) addPublishWarnings(org, yaml string, warnings FleetConfigIssues, diags *diag.Diagnostics) {
+	lines := formatFleetConfigIssues(warnings, "warning")
+	if len(lines) == 0 {
+		return
 	}
+	joined := strings.Join(lines, "\n")
+	if planned, ok := fleetConfigPlanWarnings.Load(fleetConfigWarningKey{client: r.client, org: org, yaml: yaml}); ok && planned == joined {
+		return
+	}
+	diags.AddAttributeWarning(path.Root("yaml"), "Collector configuration published with warnings", joined)
 }

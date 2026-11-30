@@ -150,7 +150,6 @@ func TestExpectedResourcesAreRegistered(t *testing.T) {
 		"openobserve_report",
 		"openobserve_incident_integration",
 		"openobserve_org_settings",
-		"openobserve_organization",
 		"openobserve_password_policy",
 		"openobserve_role",
 		"openobserve_saved_view",

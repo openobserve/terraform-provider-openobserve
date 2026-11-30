@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"reflect"
 	"regexp"
 	"strings"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/objectdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
@@ -24,6 +26,7 @@ var (
 	_ resource.ResourceWithConfigure      = &FleetSettingsResource{}
 	_ resource.ResourceWithImportState    = &FleetSettingsResource{}
 	_ resource.ResourceWithValidateConfig = &FleetSettingsResource{}
+	_ resource.ResourceWithModifyPlan     = &FleetSettingsResource{}
 )
 
 var (
@@ -51,6 +54,7 @@ type FleetSettingsResourceModel struct {
 	TargetCollectorVersion types.String        `tfsdk:"target_collector_version"`
 	RestrictedComponents   types.Set           `tfsdk:"restricted_components"`
 	FleetDefaults          *FleetSettingsModel `tfsdk:"fleet_defaults"`
+	ResetOnDestroy         types.Bool          `tfsdk:"reset_on_destroy"`
 }
 
 func (r *FleetSettingsResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -78,7 +82,11 @@ func (r *FleetSettingsResource) Schema(_ context.Context, _ resource.SchemaReque
 			"(`O2_FLEET_ENABLED=true`).** An open-source or older server is refused with a diagnostic saying so.\n\n" +
 			"There is one set of fleet settings per organization, so declare this resource at most once per " +
 			"organization. Creating it overwrites the settings the organization has; every argument left " +
-			"out is set to the server's default. Destroying it resets the settings to the server's defaults.",
+			"out is set to the server's default.\n\n" +
+			"Destroying the resource only removes it from state and leaves the organization's settings as " +
+			"they are. Set `reset_on_destroy = true` to have destroy restore the server's defaults instead, " +
+			"which clears the target collector version and the restricted components and resets the fleet " +
+			"defaults.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:      true,
@@ -123,6 +131,14 @@ func (r *FleetSettingsResource) Schema(_ context.Context, _ resource.SchemaReque
 				Description: "The settings every fleet inherits unless its `openobserve_fleet.settings` " +
 					"overrides them. A setting left out is the server's built-in default.",
 				Attributes: fleetSettingsAttributes(true),
+			},
+			"reset_on_destroy": schema.BoolAttribute{
+				Optional: true, Computed: true,
+				Default: booldefault.StaticBool(false),
+				Description: "Whether destroying the resource writes the server's default fleet settings. " +
+					"Defaults to `false`, which only removes the resource from state and leaves the " +
+					"organization's settings as they are. Not sent to the server; apply a change to it before " +
+					"destroying for it to take effect.",
 			},
 		},
 	}
@@ -198,9 +214,18 @@ func (r *FleetSettingsResource) Read(ctx context.Context, req resource.ReadReque
 }
 
 func (r *FleetSettingsResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	var plan FleetSettingsResourceModel
+	var plan, state FleetSettingsResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
+		return
+	}
+	// A change to reset_on_destroy alone is not sent to the server.
+	if plan.OrgID.Equal(state.OrgID) &&
+		reflect.DeepEqual(fleetOrgSettingsBody(ctx, &plan, &resp.Diagnostics), fleetOrgSettingsBody(ctx, &state, &resp.Diagnostics)) {
+		if !resp.Diagnostics.HasError() {
+			resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+		}
 		return
 	}
 	r.put(ctx, &plan, &resp.Diagnostics)
@@ -210,12 +235,29 @@ func (r *FleetSettingsResource) Update(ctx context.Context, req resource.UpdateR
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
-// Delete resets the settings to the server's defaults: PUT replaces every
-// field, and an empty body is the defaults.
+// ModifyPlan warns, on a destroy with reset_on_destroy, that the
+// organization's fleet settings go back to the server's defaults.
+func (r *FleetSettingsResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if !req.Plan.Raw.IsNull() || req.State.Raw.IsNull() {
+		return
+	}
+	var state FleetSettingsResourceModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() || !state.ResetOnDestroy.ValueBool() {
+		return
+	}
+	resp.Diagnostics.AddWarning("Destroying the fleet settings resets them to the defaults",
+		"With reset_on_destroy set, destroying openobserve_fleet_settings clears the organization's target "+
+			"collector version and restricted components and resets the fleet defaults every fleet inherits.")
+}
+
+// Delete leaves the settings as they are, unless reset_on_destroy asks for
+// the server's defaults: PUT replaces every field, and an empty body is the
+// defaults.
 func (r *FleetSettingsResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
 	var state FleetSettingsResourceModel
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
-	if resp.Diagnostics.HasError() {
+	if resp.Diagnostics.HasError() || !state.ResetOnDestroy.ValueBool() {
 		return
 	}
 	org := requireOrg(r.client, state.OrgID, &resp.Diagnostics)
@@ -247,6 +289,7 @@ func (r *FleetSettingsResource) ImportState(ctx context.Context, req resource.Im
 		ID:                   types.StringValue(org),
 		OrgID:                types.StringValue(org),
 		RestrictedComponents: types.SetNull(types.StringType),
+		ResetOnDestroy:       types.BoolValue(false),
 	}
 	applyFleetOrgSettingsToModel(ctx, s, &state, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
@@ -258,13 +301,9 @@ func (r *FleetSettingsResource) put(ctx context.Context, plan *FleetSettingsReso
 	if diags.HasError() {
 		return
 	}
-	body := FleetOrgSettingsAPI{
-		TargetCollectorVersion: optString(plan.TargetCollectorVersion),
-		RestrictedComponents:   stringsFromSet(ctx, plan.RestrictedComponents, diags),
-		FleetDefaults:          fleetSettingsToAPI(plan.FleetDefaults),
-	}
-	if body.RestrictedComponents == nil {
-		body.RestrictedComponents = []string{}
+	body := fleetOrgSettingsBody(ctx, plan, diags)
+	if diags.HasError() {
+		return
 	}
 	stored, err := r.client.PutFleetOrgSettings(ctx, org, body)
 	if err != nil {
@@ -275,6 +314,19 @@ func (r *FleetSettingsResource) put(ctx context.Context, plan *FleetSettingsReso
 	plan.OrgID = types.StringValue(org)
 	plan.ID = types.StringValue(org)
 	applyFleetOrgSettingsToModel(ctx, stored, plan, diags)
+}
+
+// fleetOrgSettingsBody is the PUT body for m.
+func fleetOrgSettingsBody(ctx context.Context, m *FleetSettingsResourceModel, diags *diag.Diagnostics) FleetOrgSettingsAPI {
+	body := FleetOrgSettingsAPI{
+		TargetCollectorVersion: optString(m.TargetCollectorVersion),
+		RestrictedComponents:   stringsFromSet(ctx, m.RestrictedComponents, diags),
+		FleetDefaults:          fleetSettingsToAPI(m.FleetDefaults),
+	}
+	if body.RestrictedComponents == nil {
+		body.RestrictedComponents = []string{}
+	}
+	return body
 }
 
 // applyFleetOrgSettingsToModel maps the stored settings onto m. An empty

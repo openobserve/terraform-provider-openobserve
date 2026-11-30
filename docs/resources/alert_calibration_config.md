@@ -5,7 +5,8 @@ subcategory: ""
 description: |-
   Manages an organization's alert calibration config: whether OpenObserve periodically reviews the organization's alerts for noise, silence and delivery failures, how often, and how much history each run reads.
   Requires OpenObserve Enterprise v1.2.0 or later, with alert calibration enabled (O2_ALERT_CALIBRATION_ENABLED, on by default). An open-source or older server, or one with alert calibration switched off, is refused with a diagnostic saying so.
-  Every organization has exactly one config, which the server creates with its defaults, so this resource adopts it: creating the resource overwrites the current values, and an attribute left out of the configuration is set to its default. Destroying the resource resets the config to the server's defaults (enabled, every 1440 minutes, over 43200 minutes).
+  Every organization has exactly one config, which the server creates with its defaults, so this resource adopts it: creating the resource overwrites the current values, and an attribute left out of the configuration is set to its default.
+  Destroying the resource only removes it from state and leaves the config as it is. Set reset_on_destroy = true to have destroy restore the server's defaults instead (enabled, every 1440 minutes, over 43200 minutes).
 ---
 
 # openobserve_alert_calibration_config (Resource)
@@ -14,7 +15,9 @@ Manages an organization's alert calibration config: whether OpenObserve periodic
 
 **Requires OpenObserve Enterprise v1.2.0 or later, with alert calibration enabled (`O2_ALERT_CALIBRATION_ENABLED`, on by default).** An open-source or older server, or one with alert calibration switched off, is refused with a diagnostic saying so.
 
-Every organization has exactly one config, which the server creates with its defaults, so this resource adopts it: creating the resource overwrites the current values, and an attribute left out of the configuration is set to its default. Destroying the resource resets the config to the server's defaults (enabled, every 1440 minutes, over 43200 minutes).
+Every organization has exactly one config, which the server creates with its defaults, so this resource adopts it: creating the resource overwrites the current values, and an attribute left out of the configuration is set to its default.
+
+Destroying the resource only removes it from state and leaves the config as it is. Set `reset_on_destroy = true` to have destroy restore the server's defaults instead (enabled, every 1440 minutes, over 43200 minutes).
 
 ## Example Usage
 
@@ -23,11 +26,14 @@ Every organization has exactly one config, which the server creates with its def
 # O2_ALERT_CALIBRATION_ENABLED on (the default).
 
 # Review the organization's alerts twice a day, over the last week of history.
-# Destroying this resource restores the defaults: daily, over 30 days.
 resource "openobserve_alert_calibration_config" "this" {
   enabled           = true
   frequency_minutes = 720
   window_minutes    = 10080
+
+  # Destroying this resource leaves the config on the server as it is. Set
+  # this to have destroy restore the defaults instead: daily, over 30 days.
+  reset_on_destroy = false
 }
 ```
 
@@ -39,6 +45,7 @@ resource "openobserve_alert_calibration_config" "this" {
 - `enabled` (Boolean) Whether alert calibration runs for the organization. Defaults to `true`.
 - `frequency_minutes` (Number) How often a run starts, in minutes, from 60 (hourly) to 43200 (30 days). Defaults to `1440` (daily).
 - `org_id` (String) Organization identifier. Defaults to the provider's `org_id`.
+- `reset_on_destroy` (Boolean) Whether destroying the resource writes the server's default config. Defaults to `false`, which only removes the resource from state and leaves the config as it is. Not sent to the server; apply a change to it before destroying for it to take effect.
 - `window_minutes` (Number) How much alert history each run reads, in minutes, from 1 to 129600 (90 days). Defaults to `43200` (30 days).
 
 ### Read-Only

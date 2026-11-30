@@ -5,7 +5,7 @@ subcategory: ""
 description: |-
   Manages an on-call ownership rule: a team's claim on a path of identity dimensions, such as {service = "checkout"}. An alert that does not name its own oncall_team pages the team whose rule matches its dimensions most specifically; what no rule claims goes to the default team of openobserve_oncall_routing_config.
   Requires OpenObserve Enterprise v1.2.0 or later with on-call enabled (O2_ONCALL_ENABLED, on by default). An open-source or older server is refused with a diagnostic saying so.
-  Only one rule may claim a given path; the server refuses a second one (409). Deleting a team deletes its rules with it.
+  Only one rule in the organization may claim a given path, whichever team it belongs to. The server refuses a create or an update whose path equals another rule's with 409: " already owns this path" when that rule belongs to another team, and "This team already owns this path" when it belongs to the same team. Paths are compared exactly after the server trims dimension names and trims and lowercases values, ignoring order; a wildcard value is not compared by what it matches, so service = "pay-*" and service = "pay" can be claimed by different rules. Deleting a team deletes its rules with it.
 ---
 
 # openobserve_oncall_ownership_rule (Resource)
@@ -14,7 +14,7 @@ Manages an on-call ownership rule: a team's claim on a path of identity dimensio
 
 **Requires OpenObserve Enterprise v1.2.0 or later with on-call enabled** (`O2_ONCALL_ENABLED`, on by default). An open-source or older server is refused with a diagnostic saying so.
 
-Only one rule may claim a given path; the server refuses a second one (409). Deleting a team deletes its rules with it.
+Only one rule in the organization may claim a given path, whichever team it belongs to. The server refuses a create or an update whose path equals another rule's with 409: "<team> already owns this path" when that rule belongs to another team, and "This team already owns this path" when it belongs to the same team. Paths are compared exactly after the server trims dimension names and trims and lowercases values, ignoring order; a wildcard value is not compared by what it matches, so `service = "pay-*"` and `service = "pay"` can be claimed by different rules. Deleting a team deletes its rules with it.
 
 ## Example Usage
 

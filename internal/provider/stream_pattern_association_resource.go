@@ -191,17 +191,25 @@ func (r *StreamPatternAssociationResource) lookup(ctx context.Context, org strin
 // stream exists, does not report it, and its pattern is still stored, it
 // reads again until settle runs out. The schema endpoint answers from the
 // node's own association map, which on a cluster can lag behind a write
-// another node handled.
-func (r *StreamPatternAssociationResource) lookupSettled(ctx context.Context, org string, m *StreamPatternAssociationResourceModel, settle time.Duration) (*PatternAssociationAPI, bool, error) {
+// another node handled. With want set, it also reads again while the
+// association it finds is not the one want accepts, such as the old policy
+// still held by a node that has not seen an update yet.
+func (r *StreamPatternAssociationResource) lookupSettled(ctx context.Context, org string, m *StreamPatternAssociationResourceModel, settle time.Duration, want func(*PatternAssociationAPI) bool) (*PatternAssociationAPI, bool, error) {
 	deadline := time.Now().Add(settle)
 	for {
 		got, streamFound, err := r.lookup(ctx, org, m)
-		if err != nil || got != nil || !streamFound || time.Now().After(deadline) {
+		if err != nil || !streamFound || time.Now().After(deadline) {
 			return got, streamFound, err
 		}
-		stored, lerr := r.client.StoredRegexPattern(ctx, org, m.PatternID.ValueString())
-		if lerr != nil || stored == nil {
-			return got, streamFound, nil
+		if got != nil {
+			if want == nil || want(got) {
+				return got, streamFound, nil
+			}
+		} else {
+			stored, lerr := r.client.StoredRegexPattern(ctx, org, m.PatternID.ValueString())
+			if lerr != nil || stored == nil {
+				return got, streamFound, nil
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -286,11 +294,15 @@ func (r *StreamPatternAssociationResource) Create(ctx context.Context, req resou
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
-// refresh reads the association back after a write. An association the
-// server accepted but does not report is an error: an open-source server
-// accepts the settings update and ignores pattern associations.
+// refresh reads the association back after a write, until it reports the
+// planned policy and apply_at. An association the server accepted but does
+// not report is an error: an open-source server accepts the settings update
+// and ignores pattern associations. So is one that keeps another policy or
+// apply_at for the whole wait.
 func (r *StreamPatternAssociationResource) refresh(ctx context.Context, org string, m *StreamPatternAssociationResourceModel, diags *diag.Diagnostics) {
-	got, _, err := r.lookupSettled(ctx, org, m, regexPatternSettle)
+	policy, applyAt := m.Policy.ValueString(), m.ApplyAt.ValueString()
+	matches := func(a *PatternAssociationAPI) bool { return a.Policy == policy && a.ApplyAt == applyAt }
+	got, _, err := r.lookupSettled(ctx, org, m, regexPatternSettle, matches)
 	if err != nil {
 		summary, detail := regexPatternErrorDiag("reading", "stream pattern association", err)
 		diags.AddError(summary, detail)
@@ -302,6 +314,15 @@ func (r *StreamPatternAssociationResource) refresh(ctx context.Context, org stri
 				"stream does not report it. Pattern associations need OpenObserve Enterprise; an open-source "+
 				"server accepts the settings update and ignores them.",
 				m.PatternID.ValueString(), m.Field.ValueString(), m.streamLabel()))
+		return
+	}
+	if !matches(got) {
+		diags.AddError("Pattern association not updated on the server",
+			fmt.Sprintf("OpenObserve accepted policy %s, %s for pattern %q on field %q of the %s, but after "+
+				"waiting %s it still reports policy %s, %s. On a cluster, the node that answered has not "+
+				"applied the change yet; run `terraform apply` again once the cluster has caught up.",
+				policy, applyAt, m.PatternID.ValueString(), m.Field.ValueString(), m.streamLabel(),
+				regexPatternSettle, got.Policy, got.ApplyAt))
 		return
 	}
 	applyPatternAssociationToModel(got, m)
@@ -323,7 +344,7 @@ func (r *StreamPatternAssociationResource) Read(ctx context.Context, req resourc
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	got, _, err := r.lookupSettled(ctx, org, &state, regexPatternReadSettle)
+	got, _, err := r.lookupSettled(ctx, org, &state, regexPatternReadSettle, nil)
 	if err != nil {
 		summary, detail := regexPatternErrorDiag("reading", "stream pattern association", err)
 		resp.Diagnostics.AddError(summary, detail)

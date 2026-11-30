@@ -46,6 +46,8 @@ type fakeFleet struct {
 	// on writes.
 	mode            string
 	withholdSecrets bool
+	// refuseFleetSettings makes a fleet's settings PUT answer 400.
+	refuseFleetSettings bool
 }
 
 type fakeFleetConfig struct {
@@ -180,6 +182,10 @@ func (f *fakeFleet) serveFleets(w http.ResponseWriter, r *http.Request, parts []
 		return
 	}
 	if len(parts) == 2 && parts[1] == "settings" && r.Method == http.MethodPut {
+		if f.refuseFleetSettings {
+			fakeFleetError(w, http.StatusBadRequest, "heartbeat_interval_secs out of range")
+			return
+		}
 		stored := map[string]any{}
 		for k, v := range body {
 			if v != nil {
@@ -476,6 +482,22 @@ func TestFleetCreateWithOverrides(t *testing.T) {
 	}
 }
 
+// A fleet whose overrides are refused stays in state, so it is replaced, but
+// without the overrides it never got.
+func TestFleetCreateOverridesRefused(t *testing.T) {
+	t.Parallel()
+	fake, client := newFakeFleet(t)
+	fake.refuseFleetSettings = true
+	r := &FleetResource{client: client}
+	got, diags := fleetCreate(t, r, fleetPlan("tf_edge", fleetDefaultsModel(7)))
+	if !diags.HasError() || !strings.Contains(diags.Errors()[0].Detail(), "out of range") {
+		t.Fatalf("want the settings error, got %v", diags)
+	}
+	if got.FleetID.ValueString() != "751" || got.Settings != nil {
+		t.Errorf("state must hold the fleet without settings: %+v", got)
+	}
+}
+
 // Without overrides no settings PUT is sent; an empty settings block reads
 // back as an empty block, and a missing one as null.
 func TestFleetSettingsNullVersusEmpty(t *testing.T) {
@@ -737,6 +759,42 @@ func TestFleetConfigModifyPlanValidates(t *testing.T) {
 	}
 }
 
+// The warnings the plan of an apply reported are not reported again by the
+// publish that follows; ones the plan did not report are.
+func TestFleetConfigPublishWarningsNotRepeated(t *testing.T) {
+	t.Parallel()
+	_, client := newFakeFleet(t)
+	r := &FleetConfigResource{client: client}
+	state, diags := fleetCreate(t, r, fleetConfigPlan(fleetTestYAML))
+	if diags.HasError() {
+		t.Fatalf("create: %v", diags)
+	}
+	plan := state
+	plan.YAML = types.StringValue(fleetTestYAML + "# debug\n")
+	plan.LatestVersion = types.Int64Unknown()
+
+	p := tfValue(t, r, plan)
+	mresp := &resource.ModifyPlanResponse{Plan: tfsdk.Plan(p)}
+	r.ModifyPlan(context.Background(), resource.ModifyPlanRequest{Plan: tfsdk.Plan(p), Config: tfsdk.Config(p),
+		State: tfValue(t, r, state)}, mresp)
+	if mresp.Diagnostics.HasError() || mresp.Diagnostics.WarningsCount() != 1 {
+		t.Fatalf("plan: %v", mresp.Diagnostics)
+	}
+	got, diags := fleetUpdate(t, r, plan, state)
+	if diags.HasError() || got.LatestVersion.ValueInt64() != 2 || diags.WarningsCount() != 0 {
+		t.Errorf("the publish repeated the plan's warnings: %v", diags)
+	}
+
+	// Another client (another provider process) never planned it.
+	other := &FleetConfigResource{client: newClient(client.baseURL, "u", "p", "default")}
+	plan, state = got, got
+	plan.YAML = types.StringValue(fleetTestYAML + "# debug again\n")
+	plan.LatestVersion = types.Int64Unknown()
+	if _, diags := fleetUpdate(t, other, plan, state); diags.HasError() || diags.WarningsCount() != 1 {
+		t.Errorf("an unplanned publish must report its warnings: %v", diags)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // openobserve_fleet_token
 // ---------------------------------------------------------------------------
@@ -886,6 +944,7 @@ func TestFleetSettingsLifecycle(t *testing.T) {
 		TargetCollectorVersion: types.StringValue("0.163.1"),
 		RestrictedComponents:   types.SetNull(types.StringType),
 		FleetDefaults:          fleetDefaultsModel(7),
+		ResetOnDestroy:         types.BoolValue(false),
 	}
 	got, diags := fleetCreate(t, r, plan)
 	if diags.HasError() {
@@ -911,12 +970,35 @@ func TestFleetSettingsLifecycle(t *testing.T) {
 	}
 
 	imported, diags := fleetImport[FleetSettingsResourceModel](t, r, "default")
-	if diags.HasError() || imported.TargetCollectorVersion.ValueString() != "0.163.1" ||
+	if diags.HasError() || imported.TargetCollectorVersion.ValueString() != "0.163.1" || imported.ResetOnDestroy.ValueBool() ||
 		imported.FleetDefaults.Gate.WindowSecs.ValueInt64() != 300 {
 		t.Errorf("import: %+v %v", imported, diags)
 	}
 
-	// Destroy resets the org to the server's defaults.
+	// By default destroy leaves the org's settings as they are.
+	if diags := fleetDelete(t, r, got); diags.HasError() || fake.settings["target_collector_version"] != "0.163.1" {
+		t.Fatalf("default delete: %v %v", diags, fake.settings)
+	}
+
+	// A change to reset_on_destroy alone is not sent to the server.
+	calls := len(fake.calls)
+	plan = got
+	plan.ResetOnDestroy = types.BoolValue(true)
+	got, diags = fleetUpdate(t, r, plan, got)
+	if diags.HasError() || !got.ResetOnDestroy.ValueBool() || len(fake.calls) != calls {
+		t.Fatalf("flag-only update: %v %v", diags, fake.calls[calls:])
+	}
+
+	// The plan of that destroy warns.
+	st := tfValue(t, r, got)
+	mresp := &resource.ModifyPlanResponse{}
+	r.ModifyPlan(context.Background(), resource.ModifyPlanRequest{State: st,
+		Plan: tfsdk.Plan{Schema: st.Schema, Raw: tftypes.NewValue(st.Schema.Type().TerraformType(context.Background()), nil)}}, mresp)
+	if mresp.Diagnostics.WarningsCount() != 1 {
+		t.Errorf("destroy plan warnings: %v", mresp.Diagnostics)
+	}
+
+	// With it, destroy resets the org to the server's defaults.
 	if diags := fleetDelete(t, r, got); diags.HasError() {
 		t.Fatalf("delete: %v", diags)
 	}

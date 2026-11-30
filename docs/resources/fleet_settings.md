@@ -5,7 +5,8 @@ subcategory: ""
 description: |-
   Manages an organization's fleet management settings: the collector version fleets should run, the components configurations may not use, and the defaults every fleet inherits.
   Requires OpenObserve Enterprise v1.2.0 or later with fleet management enabled (O2_FLEET_ENABLED=true). An open-source or older server is refused with a diagnostic saying so.
-  There is one set of fleet settings per organization, so declare this resource at most once per organization. Creating it overwrites the settings the organization has; every argument left out is set to the server's default. Destroying it resets the settings to the server's defaults.
+  There is one set of fleet settings per organization, so declare this resource at most once per organization. Creating it overwrites the settings the organization has; every argument left out is set to the server's default.
+  Destroying the resource only removes it from state and leaves the organization's settings as they are. Set reset_on_destroy = true to have destroy restore the server's defaults instead, which clears the target collector version and the restricted components and resets the fleet defaults.
 ---
 
 # openobserve_fleet_settings (Resource)
@@ -14,14 +15,17 @@ Manages an organization's fleet management settings: the collector version fleet
 
 **Requires OpenObserve Enterprise v1.2.0 or later with fleet management enabled (`O2_FLEET_ENABLED=true`).** An open-source or older server is refused with a diagnostic saying so.
 
-There is one set of fleet settings per organization, so declare this resource at most once per organization. Creating it overwrites the settings the organization has; every argument left out is set to the server's default. Destroying it resets the settings to the server's defaults.
+There is one set of fleet settings per organization, so declare this resource at most once per organization. Creating it overwrites the settings the organization has; every argument left out is set to the server's default.
+
+Destroying the resource only removes it from state and leaves the organization's settings as they are. Set `reset_on_destroy = true` to have destroy restore the server's defaults instead, which clears the target collector version and the restricted components and resets the fleet defaults.
 
 ## Example Usage
 
 ```terraform
 # Fleet settings need OpenObserve Enterprise v1.2.0 or later, with fleet
 # management enabled (O2_FLEET_ENABLED=true). Declare them at most once per
-# organization; destroying them resets the organization to the defaults.
+# organization. Destroying them leaves the organization's settings as they are
+# unless reset_on_destroy is set.
 
 resource "openobserve_fleet_settings" "this" {
   # Collectors on another version are marked outdated.
@@ -35,6 +39,10 @@ resource "openobserve_fleet_settings" "this" {
     heartbeat_interval_secs = 30
     retention_days          = 14
   }
+
+  # Destroying this resource leaves the settings on the server as they are. Set
+  # this to have destroy restore the server's defaults instead.
+  reset_on_destroy = false
 }
 ```
 
@@ -45,6 +53,7 @@ resource "openobserve_fleet_settings" "this" {
 
 - `fleet_defaults` (Attributes) The settings every fleet inherits unless its `openobserve_fleet.settings` overrides them. A setting left out is the server's built-in default. (see [below for nested schema](#nestedatt--fleet_defaults))
 - `org_id` (String) Organization identifier. Defaults to the provider's `org_id`.
+- `reset_on_destroy` (Boolean) Whether destroying the resource writes the server's default fleet settings. Defaults to `false`, which only removes the resource from state and leaves the organization's settings as they are. Not sent to the server; apply a change to it before destroying for it to take effect.
 - `restricted_components` (Set of String) Component types, such as `file` or `exec`, that configurations may not use: publishing a configuration with one is refused. Each is letters, digits and `_`, starting with a letter, at most 63 characters. The server matches them ignoring case and `_`, so `otlp_http` and `otlphttp` are the same type and only one may be listed.
 - `target_collector_version` (String) The OpenTelemetry collector version fleets should run, as `MAJOR.MINOR.PATCH` such as `0.163.1`; collectors on another version are marked outdated. Omit it for the server's built-in target.
 

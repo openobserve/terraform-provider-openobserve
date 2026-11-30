@@ -118,8 +118,12 @@ func (r *CipherKeyResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 			"**Secrets are not read back.** The server masks the local key, the Akeyless access ID, the " +
 			"access key and the LDAP credentials, so the provider keeps the values from the configuration and " +
 			"a change made outside Terraform to any of them is not detected. An imported key has no secrets " +
-			"in state, so the first apply after an import sends the configured ones again. Changing `name` " +
-			"replaces the key; data encrypted with the old key cannot be decrypted with a new one.",
+			"in state, so the first apply after an import sends the configured ones again.\n\n" +
+			"**Changing the key material makes data encrypted with the old key undecryptable.** Changing " +
+			"`name` replaces the key, and changing `store.local`, or the Akeyless store or secret the key " +
+			"material comes from, updates the key in place without re-encrypting anything: either way, " +
+			"data encrypted with the old key material can no longer be decrypted with this key. Changing " +
+			"only the Akeyless credentials is safe as long as they reach the same key material.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:      true,
@@ -179,12 +183,15 @@ func (r *CipherKeyResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 						Description: "The key material, kept in OpenObserve: for `simple`/`aes-256-siv`, 64 " +
 							"random bytes in standard base64 (for example `openssl rand -base64 64 | tr -d " +
 							"'\\n'`); for `tink_keyset`, the keyset JSON. Required with `type = \"local\"`. " +
-							"Not read back.",
+							"Not read back. Changing it updates the key in place, and data encrypted with the " +
+							"old key material can no longer be decrypted.",
 						Validators: nonEmpty,
 					},
 					"akeyless": schema.SingleNestedAttribute{
-						Optional:    true,
-						Description: "Akeyless store. Required with `type = \"akeyless\"`.",
+						Optional: true,
+						Description: "Akeyless store. Required with `type = \"akeyless\"`. Pointing it at other key " +
+							"material updates the key in place, and data encrypted with the old key material can no " +
+							"longer be decrypted.",
 						Attributes: map[string]schema.Attribute{
 							"base_url": schema.StringAttribute{
 								Required:    true,
@@ -233,8 +240,10 @@ func (r *CipherKeyResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 								},
 							},
 							"store": schema.SingleNestedAttribute{
-								Required:    true,
-								Description: "Where in Akeyless the key material lives.",
+								Required: true,
+								Description: "Where in Akeyless the key material lives. Changing it to other key material " +
+									"updates the key in place, and data encrypted with the old key material can no " +
+									"longer be decrypted.",
 								Attributes: map[string]schema.Attribute{
 									"type": schema.StringAttribute{
 										Required:    true,

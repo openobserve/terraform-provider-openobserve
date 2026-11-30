@@ -1,6 +1,7 @@
 # Fleet settings need OpenObserve Enterprise v1.2.0 or later, with fleet
 # management enabled (O2_FLEET_ENABLED=true). Declare them at most once per
-# organization; destroying them resets the organization to the defaults.
+# organization. Destroying them leaves the organization's settings as they are
+# unless reset_on_destroy is set.
 
 resource "openobserve_fleet_settings" "this" {
   # Collectors on another version are marked outdated.
@@ -14,4 +15,8 @@ resource "openobserve_fleet_settings" "this" {
     heartbeat_interval_secs = 30
     retention_days          = 14
   }
+
+  # Destroying this resource leaves the settings on the server as they are. Set
+  # this to have destroy restore the server's defaults instead.
+  reset_on_destroy = false
 }

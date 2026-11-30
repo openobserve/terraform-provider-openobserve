@@ -6,7 +6,8 @@ description: |-
   Manages an OpenObserve cipher key: an encryption key the encrypt and decrypt SQL functions refer to by name.
   Requires OpenObserve Enterprise (tested against v1.2.0).
   The key material is kept in OpenObserve (store.type = "local") or fetched from Akeyless (store.type = "akeyless"). The server checks every key by encrypting a test string with it, so a create or update with key material that does not suit the mechanism, or an Akeyless store the server cannot reach, is refused.
-  Secrets are not read back. The server masks the local key, the Akeyless access ID, the access key and the LDAP credentials, so the provider keeps the values from the configuration and a change made outside Terraform to any of them is not detected. An imported key has no secrets in state, so the first apply after an import sends the configured ones again. Changing name replaces the key; data encrypted with the old key cannot be decrypted with a new one.
+  Secrets are not read back. The server masks the local key, the Akeyless access ID, the access key and the LDAP credentials, so the provider keeps the values from the configuration and a change made outside Terraform to any of them is not detected. An imported key has no secrets in state, so the first apply after an import sends the configured ones again.
+  Changing the key material makes data encrypted with the old key undecryptable. Changing name replaces the key, and changing store.local, or the Akeyless store or secret the key material comes from, updates the key in place without re-encrypting anything: either way, data encrypted with the old key material can no longer be decrypted with this key. Changing only the Akeyless credentials is safe as long as they reach the same key material.
 ---
 
 # openobserve_cipher_key (Resource)
@@ -17,7 +18,9 @@ Manages an OpenObserve cipher key: an encryption key the `encrypt` and `decrypt`
 
 The key material is kept in OpenObserve (`store.type = "local"`) or fetched from Akeyless (`store.type = "akeyless"`). The server checks every key by encrypting a test string with it, so a create or update with key material that does not suit the mechanism, or an Akeyless store the server cannot reach, is refused.
 
-**Secrets are not read back.** The server masks the local key, the Akeyless access ID, the access key and the LDAP credentials, so the provider keeps the values from the configuration and a change made outside Terraform to any of them is not detected. An imported key has no secrets in state, so the first apply after an import sends the configured ones again. Changing `name` replaces the key; data encrypted with the old key cannot be decrypted with a new one.
+**Secrets are not read back.** The server masks the local key, the Akeyless access ID, the access key and the LDAP credentials, so the provider keeps the values from the configuration and a change made outside Terraform to any of them is not detected. An imported key has no secrets in state, so the first apply after an import sends the configured ones again.
+
+**Changing the key material makes data encrypted with the old key undecryptable.** Changing `name` replaces the key, and changing `store.local`, or the Akeyless store or secret the key material comes from, updates the key in place without re-encrypting anything: either way, data encrypted with the old key material can no longer be decrypted with this key. Changing only the Akeyless credentials is safe as long as they reach the same key material.
 
 ## Example Usage
 
@@ -25,6 +28,11 @@ The key material is kept in OpenObserve (`store.type = "local"`) or fetched from
 # Cipher keys need OpenObserve Enterprise (tested against v1.2.0).
 # Secrets are not read back from the server: a change made outside Terraform
 # to the key material or the Akeyless credentials is not detected.
+#
+# Changing the key material (store.local, or the Akeyless store or secret it
+# comes from) updates the key in place without re-encrypting anything: data
+# encrypted with the old key material can no longer be decrypted. So can data
+# encrypted under a key whose name changes, as that replaces the key.
 
 variable "cipher_key" {
   description = "64 random bytes in base64: openssl rand -base64 64 | tr -d '\\n'"
@@ -116,8 +124,8 @@ Required:
 
 Optional:
 
-- `akeyless` (Attributes) Akeyless store. Required with `type = "akeyless"`. (see [below for nested schema](#nestedatt--store--akeyless))
-- `local` (String, Sensitive) The key material, kept in OpenObserve: for `simple`/`aes-256-siv`, 64 random bytes in standard base64 (for example `openssl rand -base64 64 | tr -d '\n'`); for `tink_keyset`, the keyset JSON. Required with `type = "local"`. Not read back.
+- `akeyless` (Attributes) Akeyless store. Required with `type = "akeyless"`. Pointing it at other key material updates the key in place, and data encrypted with the old key material can no longer be decrypted. (see [below for nested schema](#nestedatt--store--akeyless))
+- `local` (String, Sensitive) The key material, kept in OpenObserve: for `simple`/`aes-256-siv`, 64 random bytes in standard base64 (for example `openssl rand -base64 64 | tr -d '\n'`); for `tink_keyset`, the keyset JSON. Required with `type = "local"`. Not read back. Changing it updates the key in place, and data encrypted with the old key material can no longer be decrypted.
 
 <a id="nestedatt--store--akeyless"></a>
 ### Nested Schema for `store.akeyless`
@@ -127,7 +135,7 @@ Required:
 - `access_id` (String, Sensitive) Akeyless access ID. Not read back.
 - `auth` (Attributes) How OpenObserve authenticates to Akeyless. (see [below for nested schema](#nestedatt--store--akeyless--auth))
 - `base_url` (String) Akeyless API gateway URL. It must be reachable from the server.
-- `store` (Attributes) Where in Akeyless the key material lives. (see [below for nested schema](#nestedatt--store--akeyless--store))
+- `store` (Attributes) Where in Akeyless the key material lives. Changing it to other key material updates the key in place, and data encrypted with the old key material can no longer be decrypted. (see [below for nested schema](#nestedatt--store--akeyless--store))
 
 <a id="nestedatt--store--akeyless--auth"></a>
 ### Nested Schema for `store.akeyless.auth`

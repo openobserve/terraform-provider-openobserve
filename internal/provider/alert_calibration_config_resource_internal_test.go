@@ -80,6 +80,7 @@ func alertCalibrationPlan(enabled bool, freq, window int64) AlertCalibrationConf
 		Enabled:          types.BoolValue(enabled),
 		FrequencyMinutes: types.Int64Value(freq),
 		WindowMinutes:    types.Int64Value(window),
+		ResetOnDestroy:   types.BoolValue(false),
 	}
 }
 
@@ -95,8 +96,8 @@ func createAlertCalibration(t *testing.T, r *AlertCalibrationConfigResource, pla
 	return m, resp.Diagnostics
 }
 
-// Create writes every field and adopts the org's config; destroy resets it
-// to the server's defaults.
+// Create writes every field and adopts the org's config; destroy leaves it
+// as it is unless reset_on_destroy is set, and then restores the defaults.
 func TestAlertCalibrationConfigCreateAndDelete(t *testing.T) {
 	t.Parallel()
 	fake, client := newFakeAlertCalibration(t)
@@ -113,8 +114,40 @@ func TestAlertCalibrationConfigCreateAndDelete(t *testing.T) {
 		t.Errorf("PUT body: %v", p)
 	}
 
+	// By default destroy only drops the resource from state.
 	st := tfValue(t, r, got)
 	resp := &resource.DeleteResponse{State: st}
+	r.Delete(context.Background(), resource.DeleteRequest{State: st}, resp)
+	if resp.Diagnostics.HasError() || len(fake.puts) != 1 || fake.row["enabled"] != false {
+		t.Fatalf("default delete wrote to the server: %v %v", resp.Diagnostics, fake.puts)
+	}
+
+	// A change to reset_on_destroy alone is not sent to the server.
+	plan := got
+	plan.ResetOnDestroy = types.BoolValue(true)
+	ureq, uresp := updateRequest(t, r, plan, got, plan)
+	r.Update(context.Background(), ureq, uresp)
+	if uresp.Diagnostics.HasError() || len(fake.puts) != 1 {
+		t.Fatalf("flag-only update: %v %v", uresp.Diagnostics, fake.puts)
+	}
+	var updated AlertCalibrationConfigResourceModel
+	uresp.Diagnostics.Append(uresp.State.Get(context.Background(), &updated)...)
+	if !updated.ResetOnDestroy.ValueBool() {
+		t.Fatalf("reset_on_destroy not kept: %+v", updated)
+	}
+
+	// The plan of that destroy warns.
+	mresp := &resource.ModifyPlanResponse{}
+	r.ModifyPlan(context.Background(), resource.ModifyPlanRequest{
+		State: tfValue(t, r, updated),
+		Plan:  tfsdk.Plan{Schema: st.Schema, Raw: tftypes.NewValue(st.Schema.Type().TerraformType(context.Background()), nil)},
+	}, mresp)
+	if mresp.Diagnostics.WarningsCount() != 1 {
+		t.Errorf("destroy plan warnings: %v", mresp.Diagnostics)
+	}
+
+	st = tfValue(t, r, updated)
+	resp = &resource.DeleteResponse{State: st}
 	r.Delete(context.Background(), resource.DeleteRequest{State: st}, resp)
 	if resp.Diagnostics.HasError() {
 		t.Fatalf("delete: %v", resp.Diagnostics)
@@ -147,7 +180,8 @@ func TestAlertCalibrationConfigReadAndImport(t *testing.T) {
 	r.ImportState(context.Background(), resource.ImportStateRequest{ID: "default"}, ir)
 	var imp AlertCalibrationConfigResourceModel
 	ir.Diagnostics.Append(ir.State.Get(context.Background(), &imp)...)
-	if ir.Diagnostics.HasError() || imp.OrgID.ValueString() != "default" || imp.WindowMinutes.ValueInt64() != 60 {
+	if ir.Diagnostics.HasError() || imp.OrgID.ValueString() != "default" || imp.WindowMinutes.ValueInt64() != 60 ||
+		!imp.ResetOnDestroy.Equal(types.BoolValue(false)) {
 		t.Errorf("import: %v %+v", ir.Diagnostics, imp)
 	}
 	ir = &resource.ImportStateResponse{State: ir.State}
@@ -184,6 +218,7 @@ func TestAlertCalibrationConfigDeleteWhenDisabled(t *testing.T) {
 	fake.mu.Lock()
 	fake.mode = "disabled"
 	fake.mu.Unlock()
+	state.ResetOnDestroy = types.BoolValue(true)
 	st := tfValue(t, r, state)
 	rr := &resource.ReadResponse{State: st}
 	r.Read(context.Background(), resource.ReadRequest{State: st}, rr)

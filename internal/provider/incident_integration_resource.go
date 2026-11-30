@@ -350,16 +350,34 @@ func (r *IncidentIntegrationResource) Update(ctx context.Context, req resource.U
 
 	// A PATCH on a missing integration succeeds without doing anything, so
 	// check first rather than report a write that never happened.
-	current, err := r.client.GetIncidentIntegration(ctx, org, id)
+	all, err := r.client.ListIncidentIntegrations(ctx, org)
 	if err != nil {
 		summary, detail := incidentIntegrationErrorDiag("reading", err)
 		resp.Diagnostics.AddError(summary, detail)
 		return
 	}
+	var current, taken *IncidentIntegrationAPI
+	for i := range all {
+		switch {
+		case all[i].ID == id:
+			current = &all[i]
+		case all[i].Name == plan.Name.ValueString():
+			taken = &all[i]
+		}
+	}
 	if current == nil {
 		resp.Diagnostics.AddError("Incident integration not found",
 			fmt.Sprintf("Incident integration %q was deleted from org %q outside Terraform. Run `terraform apply` "+
 				"again to create it anew.", id, org))
+		return
+	}
+	// A rename onto a taken name fails the server's unique index, which
+	// answers 500 with the raw database error.
+	if !plan.Name.Equal(state.Name) && taken != nil {
+		resp.Diagnostics.AddAttributeError(path.Root("name"), "Incident integration name already used",
+			fmt.Sprintf("The name %q is already used by integration %s in org %q; names are unique per "+
+				"organization. Choose another name, or rename or delete that integration first.",
+				plan.Name.ValueString(), taken.ID, org))
 		return
 	}
 

@@ -41,6 +41,11 @@ type fakeRePatterns struct {
 	// lag is how many more id-based requests answer "not found" for a pattern
 	// the database holds, as while the server's registry catches up.
 	lag map[string]int
+	// stale is how many schema reads after the next settings update still
+	// answer with the associations from before it, as a cluster node whose
+	// association map has not caught up yet.
+	stale    int
+	snapshot map[string][]map[string]string
 }
 
 func (f *fakeRePatterns) registryLags(id string) bool {
@@ -162,7 +167,12 @@ func (f *fakeRePatterns) serve(w http.ResponseWriter, r *http.Request) {
 		switch op {
 		case "schema":
 			out := map[string]any{"name": stream, "stream_type": r.URL.Query().Get("type"), "settings": map[string]any{}}
-			if list := f.assocs[key]; len(list) > 0 {
+			list := f.assocs[key]
+			if old, ok := f.snapshot[key]; ok && f.stale > 0 {
+				f.stale--
+				list = old
+			}
+			if len(list) > 0 {
 				full := []map[string]string{}
 				for _, a := range list {
 					p := f.patterns[a["pattern_id"]]
@@ -213,6 +223,17 @@ func (f *fakeRePatterns) serve(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			list := f.assocs[key]
+			if f.stale > 0 {
+				old := make([]map[string]string, 0, len(list))
+				for _, a := range list {
+					c := map[string]string{}
+					for k, v := range a {
+						c[k] = v
+					}
+					old = append(old, c)
+				}
+				f.snapshot = map[string][]map[string]string{key: old}
+			}
 			for _, rm := range remove {
 				kept := list[:0]
 				for _, a := range list {
@@ -545,6 +566,43 @@ func TestStreamPatternAssociationCreateNotKeptIsAnError(t *testing.T) {
 	_, d := rpCreate(t, r, assocPlan("700", "Redact", "AtIngestion"))
 	if !d.HasError() || !strings.Contains(rpDiagText(d), "Enterprise") {
 		t.Fatalf("got %s", rpDiagText(d))
+	}
+}
+
+// On a cluster the read after an update can reach a node that still holds
+// the old policy; the read-back waits for the planned one, and reports a
+// node that never catches up instead of storing the old values.
+func TestStreamPatternAssociationUpdateWaitsForStaleNode(t *testing.T) {
+	t.Parallel()
+	fake, r := newAssocFake(t)
+	st, d := rpCreate(t, r, assocPlan("700", "Redact", "AtIngestion"))
+	if d.HasError() {
+		t.Fatalf("create: %s", rpDiagText(d))
+	}
+	state := rpDecode[StreamPatternAssociationResourceModel](t, st)
+	plan := state
+	plan.Policy, plan.ApplyAt = types.StringValue("Hash"), types.StringValue("Both")
+	fake.mu.Lock()
+	fake.stale = 3
+	fake.mu.Unlock()
+	st, d = rpUpdate(t, r, plan, state)
+	if d.HasError() {
+		t.Fatalf("update must wait for the node to catch up: %s", rpDiagText(d))
+	}
+	if got := rpDecode[StreamPatternAssociationResourceModel](t, st); got.Policy.ValueString() != "Hash" || got.ApplyAt.ValueString() != "Both" {
+		t.Errorf("state: %+v", got)
+	}
+
+	// A node that never catches up is an error, not the old policy in state.
+	state = rpDecode[StreamPatternAssociationResourceModel](t, st)
+	plan = state
+	plan.Policy = types.StringValue("DropField")
+	fake.mu.Lock()
+	fake.stale = 1 << 30
+	fake.mu.Unlock()
+	_, d = rpUpdate(t, r, plan, state)
+	if !d.HasError() || !strings.Contains(rpDiagText(d), "still reports policy Hash, Both") {
+		t.Fatalf("want a not-updated error, got %s", rpDiagText(d))
 	}
 }
 
