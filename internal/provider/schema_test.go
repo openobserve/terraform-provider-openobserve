@@ -141,6 +141,8 @@ func TestExpectedResourcesAreRegistered(t *testing.T) {
 		"openobserve_role",
 		"openobserve_service_account",
 		"openobserve_slo",
+		"openobserve_status_page",
+		"openobserve_status_page_domain",
 		"openobserve_stream",
 		"openobserve_user",
 	}

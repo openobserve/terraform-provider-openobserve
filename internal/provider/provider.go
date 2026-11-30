@@ -132,6 +132,8 @@ func (p *OpenObserveProvider) Resources(_ context.Context) []func() resource.Res
 		NewOncallRoutingConfigResource,
 		NewOncallOwnershipRuleResource,
 		NewOncallTeamChannelResource,
+		NewStatusPageResource,
+		NewStatusPageDomainResource,
 	}
 }
 
