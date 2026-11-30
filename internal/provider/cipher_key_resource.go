@@ -108,8 +108,8 @@ func (r *CipherKeyResource) Metadata(_ context.Context, req resource.MetadataReq
 func (r *CipherKeyResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	nonEmpty := []validator.String{stringvalidator.LengthAtLeast(1)}
 	resp.Schema = schema.Schema{
-		Description: "Manages an OpenObserve cipher key: an encryption key the `encrypt`, `decrypt` and " +
-			"`decrypt_with_key` SQL functions use by name.\n\n" +
+		Description: "Manages an OpenObserve cipher key: an encryption key the `encrypt` and `decrypt` " +
+			"SQL functions refer to by name.\n\n" +
 			"**Requires OpenObserve Enterprise** (tested against v1.2.0).\n\n" +
 			"The key material is kept in OpenObserve (`store.type = \"local\"`) or fetched from Akeyless " +
 			"(`store.type = \"akeyless\"`). The server checks every key by encrypting a test string with it, " +
@@ -624,7 +624,8 @@ func (r *CipherKeyResource) ImportState(ctx context.Context, req resource.Import
 	if !found {
 		org, name = r.client.DefaultOrgID(), req.ID
 	}
-	if org == "" || name == "" || strings.Contains(name, "/") {
+	// Only the first "/" separates the org: a key name may contain more.
+	if org == "" || name == "" {
 		resp.Diagnostics.AddError("Invalid import ID",
 			"Import ID must be `{org_id}/{name}`, or a bare `{name}` for the provider's organization.")
 		return
