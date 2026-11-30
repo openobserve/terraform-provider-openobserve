@@ -26,6 +26,8 @@ Every one of these except the singletons also accepts the ID without the
 leading `{org_id}/`, meaning the provider's organization. A cipher key name
 containing `/` needs the prefix, since the first `/` separates the org.
 
+## For section 2, "Finding identifiers"
+
 | Resource | Where to find the ID |
 |---|---|
 | Status page | `GET /api/{org}/status_pages` |
@@ -43,6 +45,13 @@ are imported by organization, and the password policy only as `_meta`; any
 other ID is refused.
 
 ## For section 3, "Expect one diff on the first plan after import"
+
+Merge note: that section says "Applying converges and recreates nothing" and
+that this "was verified for every resource type". Two resources below plan a
+**replacement** when the configuration differs from the server
+(`openobserve_fleet_config.description`, `openobserve_regex_pattern.name` and
+`description`), so qualify it: "for every resource whose configuration matches
+what was imported".
 
 Some resources cannot import a secret, so their first apply after an import
 sends the configured value again. Verified against Enterprise v1.2.0 for `openobserve_cipher_key`:

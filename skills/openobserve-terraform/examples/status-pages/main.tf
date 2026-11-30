@@ -44,10 +44,16 @@ resource "openobserve_synthetic" "home" {
   frequency_interval = 5
   locations          = data.openobserve_synthetic_locations.all.names
 
+  # Assertions are what make a run pass or fail. The server ignores keys it
+  # does not know, so a made-up key such as `expect_status` asserts nothing.
+  # Fields: status_code, body, response_time_ms. Operators: eq, ne, lt, gt,
+  # contains, not_contains.
   config = jsonencode({
-    method        = "GET"
-    expect_status = 200
-    timeout_ms    = 10000
+    method     = "GET"
+    timeout_ms = 10000
+    assertions = [
+      { field = "status_code", operator = "eq", value = 200 },
+    ]
   })
 }
 
@@ -63,9 +69,11 @@ resource "openobserve_synthetic" "docs" {
   locations          = data.openobserve_synthetic_locations.all.names
 
   config = jsonencode({
-    method        = "GET"
-    expect_status = 200
-    timeout_ms    = 10000
+    method     = "GET"
+    timeout_ms = 10000
+    assertions = [
+      { field = "status_code", operator = "eq", value = 200 },
+    ]
   })
 }
 

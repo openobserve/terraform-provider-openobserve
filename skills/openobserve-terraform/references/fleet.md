@@ -44,7 +44,11 @@ resource "openobserve_fleet" "edge" {
 ```
 
 - `name` is unique in the organization, at most 256 characters, no leading or
-  trailing whitespace. Renaming is in place.
+  trailing whitespace, and not `default` (refused during plan). Renaming is in
+  place. A taken name fails with `Fleet name already exists`, on create or
+  rename.
+- `gate` is all or nothing: its three attributes are required, so to override
+  one, write all three. Leaving `gate` out inherits the whole default gate.
 - The overrides are written with a PUT that replaces every override, so a
   setting removed from the configuration is cleared and inherits the default
   again.
@@ -119,7 +123,11 @@ Two limits of plan-time validation:
   so changing it replaces the configuration**, which deletes its published
   versions, and fails while a fleet runs it.
 - The server refuses to delete a configuration a fleet runs or is rolling out,
-  or that a collector is assigned.
+  or that a collector is assigned: `Fleet configuration is still in use`. Roll
+  those fleets out to another configuration first.
+- A `config_id` already taken fails with `Fleet configuration already exists`.
+  Because the id is the name, a replacement under `create_before_destroy`
+  collides with the configuration it replaces.
 
 ### Credentials in the YAML
 

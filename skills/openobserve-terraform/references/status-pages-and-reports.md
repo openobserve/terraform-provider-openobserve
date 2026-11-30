@@ -113,6 +113,10 @@ the page has, and removing it from the configuration does not switch the timer
 off. To disable it in practice, set a very large value such as `2147483647`
 (the maximum the provider accepts). If you never want the timer, never set it.
 
+**`0` does not mean off.** The provider accepts it, and the server then opens an
+incident on the first failed run, because any failure has lasted at least 0
+seconds.
+
 ### The password
 
 Sensitive, and never read back: the server stores only a hash and reports only
@@ -121,6 +125,12 @@ one **added or removed** outside Terraform is. It is sent only when it changes,
 because the server hashes it anew on every write. Importing a page that has a
 password warns `Status page password not imported`; set `password` in the
 configuration and the next apply sets it again.
+
+**Leaving `password` out removes it.** A password the server reports but
+Terraform does not know (imported, or added in the UI) shows as a change, and
+the next apply clears it. Only `visibility = "password"` without `password` is
+caught during plan; on any other visibility the removal shows only as an
+in-place update of `password`.
 
 ### Logo and favicon are Enterprise
 
@@ -135,6 +145,10 @@ the page back and fails with `Status page logo_img was not saved` (or
 A page is created with only its name and description, then configured by an
 update and a components write. If either fails, the page is recorded in state
 so Terraform taints and replaces it rather than leaving it untracked.
+
+A page deleted outside Terraform disappears from state on refresh and is
+created again. If it is deleted between refresh and apply, the update fails with
+`Status page not found`; apply again.
 
 Notices (incidents and maintenance announcements on the page) are operational
 and not managed.
@@ -233,7 +247,13 @@ The create endpoint returns no ID. The provider finds the new report by name in
 the folder's list, and on Enterprise that list shows only reports the user may
 list. If it is not there, the apply fails with
 `Error finding the created report`, and the report exists on the server:
-delete it in the UI or grant list access and import it.
+delete it in the UI or grant list access and import it. A report that was found
+but failed to read back is recorded in state, so Terraform taints and replaces
+it rather than leaving it untracked.
+
+A report deleted outside Terraform disappears from state on refresh and is
+created again; one deleted between refresh and apply fails the update with
+`Report not found`, and applying again creates it.
 
 ### Every save reschedules the report
 

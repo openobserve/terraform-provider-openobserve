@@ -4,10 +4,11 @@
 |---|---|---|
 | `openobserve_regex_pattern` | Enterprise (tested on v1.2.0) | Nothing |
 | `openobserve_stream_pattern_association` | Enterprise (tested on v1.2.0) | `Detect` needs `ZO_SDR_DETECT_POLICY_ENABLED=true` |
-| `openobserve_cipher_key` | Enterprise (tested on v1.2.0) | An Akeyless store must be reachable from the server |
+| `openobserve_cipher_key` | Enterprise (tested on v1.2.0) | With `store.type = "akeyless"`, the Akeyless gateway must be reachable from the server |
 
-All three were added in provider 1.8.0. On open source the pattern and key
-endpoints answer 403 `Not Supported` or a bare 404, which the provider turns into
+All three were added in provider 1.8.0. Without them the server answers 403
+`not supported` (for regex patterns, also any build without the `vectorscan`
+feature) or a 404 without the routes, which the provider turns into
 `Regex patterns require OpenObserve Enterprise` or
 `Cipher keys require OpenObserve Enterprise`.
 
@@ -134,6 +135,7 @@ takeover is meant to be explicit.
 
 The association is a stream settings write, so the stream has to exist
 (`Stream not found` otherwise). The server does not check that `field` exists.
+A `pattern_id` the server does not know fails with `Regex pattern not found`.
 
 **Set `stream_name` from the `openobserve_stream` resource.** Both resources
 update the same stream settings, and the server does not merge concurrent

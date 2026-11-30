@@ -1,9 +1,17 @@
 <!--
 Entries for references/errors.md, area "platform": status pages, reports,
 saved views, sensitive data redaction, cipher keys, fleet, organization and
-instance settings, plus the 1.4.0 to 1.8.0 IAM, stream and folder changes.
-Server messages were checked against OpenObserve v1.2.0 or produced by a live
-run; provider summaries are quoted from the provider code.
+instance settings, plus the 1.4.2 to 1.7.1 IAM, stream and folder changes.
+
+Merge note: errors.md opens with "Every message here was produced by a live
+OpenObserve server". These tables mix server messages (checked in the
+OpenObserve v1.2.0 source or produced by a live run) with provider diagnostic
+summaries (quoted from the provider code). Either qualify that sentence, for
+example "Server messages were produced by a live OpenObserve server; quoted
+diagnostic summaries come from the provider", or move the provider-only rows to
+the "Provider-side errors" section. The last two sections below are rows for
+the EXISTING "IAM" and "Streams, tokens, and synthetics" tables, not new
+sections.
 -->
 
 ## Status pages and reports
@@ -14,6 +22,7 @@ run; provider summaries are quoted from the provider code.
 | `validation: locations: at least one location is required` | A synthetic check, typically one feeding a status page, with an empty `locations` list | Register a probe location; read `openobserve_synthetic_locations` |
 | `Error ... status page: check not readable` (403 `read access to check`, Enterprise) | A `check_ids` entry is not a check the provider's user can read, or does not exist | Use `openobserve_synthetic.x.synthetic_id` from the same organization |
 | `validation: check {id} is not in this org` (400, open source) | A `check_ids` entry that is not a check of this organization | Same |
+| `Status page not found` / `Report not found` on update | Deleted outside Terraform between refresh and apply | Apply again; the refresh drops it and it is created anew |
 | `Missing password` | `visibility = "password"` without `password` | Set `password`, or use `public` |
 | `Status page logo_img was not saved` / `favicon_img` | Open source accepts the image and drops it | Enterprise only; remove the attribute |
 | `Status page logo_img was not cleared` | Clearing an image on open source | Only Enterprise changes page images |
@@ -37,7 +46,8 @@ run; provider summaries are quoted from the provider code.
 
 | Message | Cause | Fix |
 |---|---|---|
-| `Regex patterns require OpenObserve Enterprise` / `Cipher keys require OpenObserve Enterprise` | Open source (403 `Not Supported`, or a 404 without the routes) | Enterprise only |
+| `Regex patterns require OpenObserve Enterprise` / `Cipher keys require OpenObserve Enterprise` | Open source, or for patterns a build without `vectorscan` (403 `not supported`, or a 404 without the routes) | Enterprise only |
+| `Regex pattern not found` (association) | `pattern_id` names a pattern the server does not know | Set it from `openobserve_regex_pattern.x.pattern_id` |
 | `Error in creating block db for given pattern : check if given pattern is correct` | The pattern is not valid Hyperscan: backreferences and lookaround are the usual cause | Rewrite without them. The plan does not check the dialect |
 | `Cannot delete pattern, associated with ["org/logs/stream:field"]` | Deleting, or replacing, a pattern that a stream field still uses | Remove the associations first. Interpolating `pattern_id` makes Terraform do it |
 | `Regex pattern already exists` | A pattern with that name exists | Rename, or import it |
@@ -61,6 +71,8 @@ run; provider summaries are quoted from the provider code.
 | `Fleet is still in use` (409) | The fleet holds collectors or unrevoked enrollment tokens | Destroy its tokens, and remove or move its collectors in the Fleet UI |
 | `The default fleet cannot be imported` | Importing the built-in `default` fleet | It is not manageable; tokens default to it |
 | `Fleet name already exists` | Creating or renaming onto a taken name | Choose another name |
+| `Fleet configuration is still in use` (409) | Deleting, or replacing, a configuration a fleet runs or is rolling out to, or a collector is assigned | Roll those fleets out to another configuration first |
+| `Fleet configuration already exists` (409) | The `config_id` is taken, including by the configuration a `create_before_destroy` replacement replaces | Choose another `config_id`, or import it |
 | `Invalid collector configuration` (plan) | The server's validator refused the YAML: no pipelines, an undefined component, a URL provider, or a restricted component | Fix the YAML; the message lists each problem |
 | A configuration plans a change to `yaml` on every run | The provider's user lacks write access to `fleet_configs`, so the server masks credentials in what it returns | Grant write access |
 | `Replacing an enrollment token needs a new name` (plan) | Changing `fleet_id`, `max_uses` or `expires_in_days` replaces the token, and the revoked one keeps its name | Change `name` too, for example with a version suffix |
@@ -84,12 +96,19 @@ run; provider summaries are quoted from the provider code.
 | `Alert calibration requires OpenObserve Enterprise v1.2.0 or later` | Open source, or an older release | Enterprise v1.2.0+ |
 | `No RUM token` | The signed-in user has no RUM token in that organization | Read it through a provider alias signed in as a member of the organization |
 
-## IAM, streams and folders (changes in 1.4.2 to 1.7.1)
+## Rows for the existing "IAM" table
 
 | Message | Cause | Fix |
 |---|---|---|
 | `User does not show the values written` | After 15 seconds of retries, a node still serves the previous `role`, `first_name` or `last_name` from its cache (1.7.1+) | The change was accepted; apply again |
 | `Same email listed twice` | Two `users` entries on a role or group that differ only by case | List the email once |
 | A role or group plans a change to a member's email after upgrading to 1.7.0 | The server holds a mixed-case membership an earlier release granted, which never reached the account | Apply: it grants the lowercase form and revokes the other |
-| `Stream settings may not reflect the latest write` (warning) | A re-read failed during the post-write wait, so state is from an earlier read | Plan again; anything outstanding shows as a change |
-| `The server did not keep the folder icon` | Folder `icon` on a server older than v1.0.0, which drops it silently. A warning on create, an error on update | Upgrade the server, or remove `icon` |
+
+## Rows for the existing "Streams, tokens, and synthetics" table
+
+That table has two columns; the cause and fix are joined here to match.
+
+| Message fragment | Meaning |
+|---|---|
+| `Stream settings may not reflect the latest write` (warning) | A re-read failed during the post-write wait, so state is from an earlier read. Plan again; anything outstanding shows as a change |
+| `The server did not keep the folder icon` | Folder `icon` on a server older than v1.0.0, which drops it silently. A warning on create, an error on update. Upgrade the server, or remove `icon` |
