@@ -135,7 +135,10 @@ func (r *OncallScheduleResource) Schema(_ context.Context, _ resource.SchemaRequ
 			"`openobserve_oncall_team_member` resources so Terraform adds them first. The server refuses a " +
 			"schedule that drops a rotation a hand-edited escalation policy or a current or upcoming cover " +
 			"still names. " +
-			"An escalation policy the server generated itself is rewritten to page the new rotations instead.\n\n" +
+			"An escalation policy the server generated itself is rewritten to page the new rotations instead; " +
+			"one set through the API or Terraform counts as hand-edited. Because a policy that references this " +
+			"schedule is updated after it, removing or renaming a rotation the policy pages takes two applies: " +
+			"first take it out of the policy, then out of the schedule.\n\n" +
 			"Team membership changes the schedule outside Terraform, which shows as a diff on the next plan that " +
 			"the next apply undoes: adding a member to a team with no rotations makes the server generate a " +
 			"`Primary` rotation (and with two or more members a `Secondary`); adding one who is on no rotation " +
@@ -169,7 +172,8 @@ func (r *OncallScheduleResource) Schema(_ context.Context, _ resource.SchemaRequ
 				Computed: true,
 				Description: "IANA timezone the shift rules are read in, such as `Europe/Berlin`: handovers keep their " +
 					"local wall-clock time across daylight saving changes, and restrictions are local times. Leave it " +
-					"unset to follow the team's timezone: the plan takes the team's current one, and when the team's " +
+					"unset to follow the team's timezone: an update leaves it out so the server applies the team's (the " +
+					"plan shows it as known after apply), and when the team's " +
 					"timezone changes the server moves a schedule that was in the old one along with it. A timezone set " +
 					"here that differs from the team's stays put when the team's changes; one equal to the team's " +
 					"old timezone is moved by the server too, which shows as a diff that the next apply undoes.",
@@ -189,8 +193,8 @@ func (r *OncallScheduleResource) Schema(_ context.Context, _ resource.SchemaRequ
 							Required: true,
 							Description: "Stable identifier you choose, such as `primary`. Escalation policies " +
 								"name rotations by this id, so changing it is like removing the rotation and adding " +
-								"another: the server refuses it while a hand-edited escalation policy still names " +
-								"the old id. Unique within the schedule, ignoring case.",
+								"another: the server refuses it while a hand-edited escalation policy (including one " +
+								"managed by Terraform) still names the old id. Unique within the schedule, ignoring case.",
 							Validators: []validator.String{
 								stringvalidator.LengthAtLeast(1),
 								stringvalidator.RegexMatches(regexp.MustCompile(`^\S(.*\S)?$`),
@@ -220,9 +224,10 @@ func oncallShiftRuleBlock() schema.ListNestedBlock {
 		Description: "A shift rule: who rotates through the position, and when. At least one per rotation. When " +
 			"several rules apply at an instant, the highest `priority` wins, so a follow-the-sun rotation is one " +
 			"rule per region, each restricted to that region's hours, over an unrestricted catch-all with a lower " +
-			"priority. Two rules of one rotation that can apply at the same time with the same priority are refused, " +
-			"and so are two with the same priority and the same restrictions even when `starts_at` and `ends_at` " +
-			"keep them apart: give a successor to a retired rule a different priority.",
+			"priority. The server refuses two rules of one rotation with the same priority and the same " +
+			"restrictions (even when `starts_at` and `ends_at` keep them apart, so give a successor to a retired " +
+			"rule a different priority), and two with the same priority, the same number of restrictions and the " +
+			"same `anchor` that can apply at the same time; the plan checks both.",
 		Validators: []validator.List{listvalidator.IsRequired(), listvalidator.SizeAtLeast(1)},
 		NestedObject: schema.NestedBlockObject{
 			Attributes: map[string]schema.Attribute{
@@ -256,7 +261,8 @@ func oncallShiftRuleBlock() schema.ListNestedBlock {
 					Required: true,
 					Description: "RFC 3339 instant at which `members[0]`'s shift begins, such as " +
 						"`2026-01-05T09:00:00+01:00`. Every handover falls a whole number of shifts before or after " +
-						"it, at the same local time, so it may be in the past or the future. Any spelling of the same " +
+						"it on the local wall clock (so with a whole number of days per shift, always at the same local " +
+						"time), and it may be in the past or the future. Any spelling of the same " +
 						"instant is kept, but an imported schedule shows it in UTC, so a configuration written with " +
 						"an offset plans one update after an import, which changes nothing on the server.",
 					Validators: []validator.String{rfc3339Validator{}},
@@ -735,6 +741,9 @@ func (r *OncallScheduleResource) Delete(ctx context.Context, req resource.Delete
 		return
 	}
 	summary, detail := oncallScheduleErrorDiag("deleting", err)
+	if errors.Is(err, errOncallScheduleUnavailable) {
+		detail += "\n\nTo stop managing the schedule anyway, run `terraform state rm` on this resource."
+	}
 	resp.Diagnostics.AddError(summary, detail)
 }
 

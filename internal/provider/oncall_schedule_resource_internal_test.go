@@ -49,7 +49,7 @@ func (f *fakeOncall) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.disabled {
-		http.Error(w, "Organization not found", http.StatusNotFound)
+		http.NotFound(w, r)
 		return
 	}
 	rest := strings.TrimPrefix(r.URL.Path, "/api/default/oncall/")
@@ -514,14 +514,17 @@ func TestOncallScheduleModifyPlanTimezone(t *testing.T) {
 	state.Timezone = types.StringValue("Europe/Berlin")
 	gone := state
 	gone.TeamID = types.StringValue("gone")
+	same := state
+	same.Timezone = types.StringValue("Asia/Kolkata")
 	for name, tc := range map[string]struct {
 		state       OncallScheduleResourceModel
 		config      types.String
 		wantUnknown bool
 	}{
-		"unset":     {state, types.StringNull(), true},
-		"set":       {state, types.StringValue("Europe/Berlin"), false},
-		"team gone": {gone, types.StringNull(), false},
+		"unset":                     {state, types.StringNull(), true},
+		"set":                       {state, types.StringValue("Europe/Berlin"), false},
+		"team gone":                 {gone, types.StringNull(), false},
+		"unset, already the team's": {same, types.StringNull(), false},
 	} {
 		state := tc.state
 		config := state
@@ -534,7 +537,7 @@ func TestOncallScheduleModifyPlanTimezone(t *testing.T) {
 		}
 		var tz types.String
 		resp.Plan.GetAttribute(context.Background(), path.Root("timezone"), &tz)
-		if tz.IsUnknown() != tc.wantUnknown || (!tc.wantUnknown && tz.ValueString() != "Europe/Berlin") {
+		if tz.IsUnknown() != tc.wantUnknown || (!tc.wantUnknown && !tz.Equal(state.Timezone)) {
 			t.Errorf("%s: planned timezone %v, want unknown %v", name, tz, tc.wantUnknown)
 		}
 	}
@@ -689,12 +692,11 @@ func TestOncallSchedulePresetsDataSource(t *testing.T) {
 	}
 	var got OncallSchedulePresetsDataSourceModel
 	resp.State.Get(ctx, &got)
-	var diags diag.Diagnostics
 	presets := oncallKnownObjectsAttrs(got.Presets)
 	if got.ID.ValueString() != "default" || len(presets) != 1 ||
 		presets[0]["id"].(types.String).ValueString() != "follow_the_sun" ||
 		presets[0]["inputs"].(types.String).ValueString() != `[{"field":"groups","kind":"group_list","required":true}]` ||
-		len(presets[0]["layers"].(types.List).Elements()) != 2 || diags.HasError() {
+		len(presets[0]["layers"].(types.List).Elements()) != 2 {
 		t.Errorf("presets: %v", got.Presets)
 	}
 }
