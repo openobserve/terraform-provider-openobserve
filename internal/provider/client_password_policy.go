@@ -163,4 +163,3 @@ func passwordPolicyStricter(next, prev PasswordPolicyAPI) bool {
 
 // passwordPolicyBackoffs are the lockout backoffs the server accepts.
 var passwordPolicyBackoffs = []string{"linear", "exponential"}
-
