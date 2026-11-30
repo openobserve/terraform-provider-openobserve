@@ -129,9 +129,10 @@ func (r *StreamResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
 			},
 			"data_retention": schema.Int64Attribute{
-				Optional:    true,
-				Computed:    true,
-				Description: "Retention period in days. `0` inherits the cluster-wide default.",
+				Optional: true,
+				Computed: true,
+				Description: "Retention period in days. `0` inherits the default: the cluster-wide one on OpenObserve v1.2.0, " +
+					"and on later Enterprise releases the organization's default for the stream type when one is set.",
 			},
 			"max_query_range": schema.Int64Attribute{
 				Optional:    true,

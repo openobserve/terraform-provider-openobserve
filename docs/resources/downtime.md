@@ -151,7 +151,7 @@ Optional:
 - `ids` (Set of String) IDs of the items to cover, at most 200: alert IDs, anomaly detection IDs, synthetics check IDs or SLO IDs. Omit it to cover every item the other settings select.
 - `incident_mode` (String) Alerts only: what a muted firing does to incidents. `muted`, the default, records the incident as muted; `none` opens no incident at all.
 - `slo_mode` (String) SLOs only: how the window counts toward the SLO. `exclude` leaves its minutes out, `count_as_good` counts them as good. The server's default is `exclude`.
-- `tags` (Set of String) Synthetics only: tags of the checks to cover, at most 16, in lowercase.
+- `tags` (Set of String) Alerts and synthetics only: cover only the alerts or checks that carry every one of these tags, at most 16, in lowercase. Tags on an `alerts` target need an OpenObserve release after v1.2.0; v1.2.0 accepts them on `synthetics` only.
 
 ## Import
 

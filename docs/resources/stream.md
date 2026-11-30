@@ -63,7 +63,7 @@ OpenObserve normalizes this: every character outside `[a-zA-Z0-9_:]` is replaced
 
 - `approx_partition` (Boolean) Use approximate partitioning for faster ingestion.
 - `bloom_filter_fields` (Set of String) Fields with bloom filter acceleration.
-- `data_retention` (Number) Retention period in days. `0` inherits the cluster-wide default.
+- `data_retention` (Number) Retention period in days. `0` inherits the default: the cluster-wide one on OpenObserve v1.2.0, and on later Enterprise releases the organization's default for the stream type when one is set.
 - `defined_schema_fields` (Set of String) Fields kept in the user-defined schema. Other fields move to the catch-all column.
 - `distinct_value_fields` (Set of String) Fields whose distinct values are tracked. Requires `enable_distinct_fields`.
 - `enable_distinct_fields` (Boolean) Track distinct values for the fields listed in `distinct_value_fields`.

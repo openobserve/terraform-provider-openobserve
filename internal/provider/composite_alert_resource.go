@@ -533,6 +533,9 @@ func compositeErrorDetail(err error) string {
 			"references the child resource's `alert_id`, which is also what makes the dependency explicit."
 	case strings.Contains(msg, "child_not_eligible"):
 		hint = "\n\nReal-time alerts cannot be composite children: they have no scheduled state for a composite to read."
+	case strings.Contains(msg, "child_is_composite"):
+		hint = "\n\nOpenObserve releases after v1.2.0 do not let a composite name another composite as a child. " +
+			"Name the other composite's children directly in this expression instead."
 	case strings.Contains(msg, "composite_cycle"):
 		hint = "\n\nComposites may reference other composites, but the references must form a tree."
 	case strings.Contains(msg, "composite_too_deep"):

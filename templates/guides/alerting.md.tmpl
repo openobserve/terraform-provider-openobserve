@@ -269,8 +269,10 @@ Scheduled alerts, SLO alerts, and other composites. Real-time alerts are not:
 they have no scheduled state for a composite to read, and are rejected with
 *child alert ... is not eligible for composite evaluation*.
 
-A composite may reference another composite, but only one level deep. A
-composite of composites of composites is rejected, as is any reference cycle.
+On OpenObserve v1.2.0 a composite may reference another composite, but only
+one level deep; a composite of composites of composites is rejected, as is any
+reference cycle. Later releases refuse a composite child altogether
+(`child_is_composite`): name the other composite's children directly instead.
 
 ### Warnings and stale children
 
