@@ -5,8 +5,9 @@ subcategory: ""
 description: |-
   Manages OpenObserve's password policy for native users: password complexity, rotation, reuse prevention, account lockout and sign-in cookie lifetime. The policy is instance-wide: it is authored on the meta organization _meta and enforced in every organization.
   Requires OpenObserve Enterprise v1.2.0 or later, and a provider user who is root or an admin of _meta. An open-source or older server is refused with a diagnostic saying so. Manage it as root: any other native user, the provider's own included, can be flagged for a password reset or expire under rotation, and is then refused every request until it sets a new password.
-  There is one policy per instance, which this resource adopts: the server replaces the whole policy on every write, so an attribute left out of the configuration is set to the server's default, not kept. Destroying the resource resets the policy to the server's defaults, which are strict (15 to 128 characters with every character class required, lockout after 5 failures).
-  Raising the complexity requirements flags every native user except root for a forced password reset at their next sign-in. That happens when min_length grows, max_length shrinks, or a require_* attribute turns on, including when destroying the resource restores the defaults over a looser policy. The plan warns when a change will do this. Root is exempt from rotation and lockout unless apply_to_root is set.
+  There is one policy per instance, which this resource adopts: the server replaces the whole policy on every write, so an attribute left out of the configuration is set to the server's default, not kept.
+  Destroying the resource only removes it from state and leaves the server's policy as it is. Set reset_on_destroy = true to have destroy restore the server's defaults instead, which are strict (15 to 128 characters with every character class required, lockout after 5 failures).
+  Raising the complexity requirements flags every native user except root for a forced password reset at their next sign-in. That happens when min_length grows, max_length shrinks, or a require_* attribute turns on, including when a destroy with reset_on_destroy restores the defaults over a looser policy. The plan warns when a change will do this. Root is exempt from rotation and lockout unless apply_to_root is set.
 ---
 
 # openobserve_password_policy (Resource)
@@ -15,9 +16,11 @@ Manages OpenObserve's password policy for native users: password complexity, rot
 
 **Requires OpenObserve Enterprise v1.2.0 or later**, and a provider user who is root or an admin of `_meta`. An open-source or older server is refused with a diagnostic saying so. Manage it as root: any other native user, the provider's own included, can be flagged for a password reset or expire under rotation, and is then refused every request until it sets a new password.
 
-There is one policy per instance, which this resource adopts: the server replaces the whole policy on every write, so an attribute left out of the configuration is set to the server's default, not kept. Destroying the resource resets the policy to the server's defaults, which are strict (15 to 128 characters with every character class required, lockout after 5 failures).
+There is one policy per instance, which this resource adopts: the server replaces the whole policy on every write, so an attribute left out of the configuration is set to the server's default, not kept.
 
-**Raising the complexity requirements flags every native user except root for a forced password reset at their next sign-in.** That happens when `min_length` grows, `max_length` shrinks, or a `require_*` attribute turns on, including when destroying the resource restores the defaults over a looser policy. The plan warns when a change will do this. Root is exempt from rotation and lockout unless `apply_to_root` is set.
+Destroying the resource only removes it from state and leaves the server's policy as it is. Set `reset_on_destroy = true` to have destroy restore the server's defaults instead, which are strict (15 to 128 characters with every character class required, lockout after 5 failures).
+
+**Raising the complexity requirements flags every native user except root for a forced password reset at their next sign-in.** That happens when `min_length` grows, `max_length` shrinks, or a `require_*` attribute turns on, including when a destroy with `reset_on_destroy` restores the defaults over a looser policy. The plan warns when a change will do this. Root is exempt from rotation and lockout unless `apply_to_root` is set.
 
 ## Example Usage
 
@@ -56,6 +59,10 @@ resource "openobserve_password_policy" "this" {
 
   # Sign-in cookies last 12 hours.
   cookie_max_age_secs = 43200
+
+  # Destroying this resource leaves the policy on the server as it is. Set
+  # this to have destroy restore the server's strict defaults instead.
+  reset_on_destroy = false
 }
 ```
 
@@ -76,6 +83,7 @@ resource "openobserve_password_policy" "this" {
 - `require_lowercase` (Boolean) Require a lowercase letter. Defaults to `true`.
 - `require_special` (Boolean) Require a special character. Defaults to `true`.
 - `require_uppercase` (Boolean) Require an uppercase letter. Defaults to `true`.
+- `reset_on_destroy` (Boolean) Whether destroying the resource writes the server's default policy. Defaults to `false`, which only removes the resource from state and leaves the policy as it is. The defaults are strict, so restoring them over a looser policy flags every native user except root for a password reset; the plan warns when it will. Not sent to the server; apply a change to it before destroying for it to take effect.
 - `rotation_days` (Number) Days a password stays valid before it must be changed. `0`, the default, disables rotation.
 - `rotation_warning_days` (Number) Days before a password expires that users are warned, at most `rotation_days` when rotation is on. `0` never warns. Defaults to `7`.
 - `special_char_set` (String) Characters that count as special. Empty, the default, counts any character that is not a letter or a digit.

@@ -71,7 +71,7 @@ func (f *fakePasswordPolicy) serve(w http.ResponseWriter, r *http.Request) {
 
 func passwordPolicyModelFrom(t *testing.T, p PasswordPolicyAPI) PasswordPolicyResourceModel {
 	t.Helper()
-	var m PasswordPolicyResourceModel
+	m := PasswordPolicyResourceModel{ResetOnDestroy: types.BoolValue(false)}
 	applyPasswordPolicyToModel(&p, &m)
 	return m
 }
@@ -89,8 +89,9 @@ func passwordPolicyApply(t *testing.T, r *PasswordPolicyResource, plan PasswordP
 }
 
 // Create replaces the whole policy on _meta, whatever the provider's org.
-// Loosening it flags nobody; destroy restores the defaults, which then
-// tightens it and warns how many users were flagged.
+// Loosening it flags nobody. Destroy leaves the policy alone, unless
+// reset_on_destroy is set: then it restores the defaults, which tightens the
+// policy and warns how many users were flagged.
 func TestPasswordPolicyCreateAndDelete(t *testing.T) {
 	t.Parallel()
 	fake, client := newFakePasswordPolicy(t)
@@ -112,8 +113,20 @@ func TestPasswordPolicyCreateAndDelete(t *testing.T) {
 		t.Errorf("state: %+v", got)
 	}
 
+	// By default destroy leaves the server's policy alone.
 	st := tfValue(t, r, got)
 	resp := &resource.DeleteResponse{State: st}
+	r.Delete(context.Background(), resource.DeleteRequest{State: st}, resp)
+	if resp.Diagnostics.HasError() || resp.Diagnostics.WarningsCount() != 0 {
+		t.Fatalf("delete: %v", resp.Diagnostics)
+	}
+	if len(fake.puts) != 1 || fake.policy != want {
+		t.Errorf("default destroy wrote the policy: %+v", fake.policy)
+	}
+
+	got.ResetOnDestroy = types.BoolValue(true)
+	st = tfValue(t, r, got)
+	resp = &resource.DeleteResponse{State: st}
 	r.Delete(context.Background(), resource.DeleteRequest{State: st}, resp)
 	if resp.Diagnostics.HasError() {
 		t.Fatalf("delete: %v", resp.Diagnostics)
@@ -220,6 +233,7 @@ func TestPasswordPolicyModifyPlanWarnsOnTightening(t *testing.T) {
 	rotate := loose
 	rotate.RotationDays = 30
 
+	reset := false
 	run := func(plan, state *PasswordPolicyAPI) diag.Diagnostics {
 		var p, s tfsdk.State
 		base := tfValue(t, r, passwordPolicyModelFrom(t, loose))
@@ -229,7 +243,9 @@ func TestPasswordPolicyModifyPlanWarnsOnTightening(t *testing.T) {
 			p = tfValue(t, r, passwordPolicyModelFrom(t, *plan))
 		}
 		if state != nil {
-			s = tfValue(t, r, passwordPolicyModelFrom(t, *state))
+			m := passwordPolicyModelFrom(t, *state)
+			m.ResetOnDestroy = types.BoolValue(reset)
+			s = tfValue(t, r, m)
 		}
 		resp := &resource.ModifyPlanResponse{Plan: tfsdk.Plan(p)}
 		r.ModifyPlan(context.Background(), resource.ModifyPlanRequest{Plan: tfsdk.Plan(p), State: s, Config: tfsdk.Config(p)}, resp)
@@ -241,12 +257,17 @@ func TestPasswordPolicyModifyPlanWarnsOnTightening(t *testing.T) {
 	if d := run(&rotate, &loose); d.WarningsCount() != 0 {
 		t.Errorf("rotation-only update: %v", d)
 	}
+	if d := run(nil, &loose); d.WarningsCount() != 0 {
+		t.Errorf("destroy without reset_on_destroy: %v", d)
+	}
+	reset = true
 	if d := run(nil, &loose); d.WarningsCount() != 1 {
 		t.Errorf("destroy over a loose policy: %v", d)
 	}
 	if d := run(nil, &strict); d.WarningsCount() != 0 {
 		t.Errorf("destroy over the defaults: %v", d)
 	}
+	reset = false
 	// The fake holds the defaults, so creating a looser policy flags nobody
 	// and creating a stricter one does.
 	if d := run(&loose, nil); d.WarningsCount() != 0 {
@@ -304,5 +325,32 @@ func TestPasswordPolicyResetRequiredDiag(t *testing.T) {
 	summary, _ = passwordPolicyErrorDiag("reading", &apiError{StatusCode: http.StatusForbidden, Body: "nope"})
 	if !strings.Contains(summary, "permission denied") {
 		t.Errorf("plain 403: %q", summary)
+	}
+}
+
+// Changing only reset_on_destroy writes nothing to the server, and an import
+// records it as false.
+func TestPasswordPolicyResetOnDestroyOnly(t *testing.T) {
+	t.Parallel()
+	fake, client := newFakePasswordPolicy(t)
+	r := &PasswordPolicyResource{client: client}
+	state := passwordPolicyModelFrom(t, defaultPasswordPolicy())
+	plan := state
+	plan.ResetOnDestroy = types.BoolValue(true)
+	req, resp := updateRequest(t, r, plan, state, plan)
+	r.Update(context.Background(), req, resp)
+	var got PasswordPolicyResourceModel
+	resp.Diagnostics.Append(resp.State.Get(context.Background(), &got)...)
+	if resp.Diagnostics.HasError() || len(fake.puts) != 0 || !got.ResetOnDestroy.ValueBool() {
+		t.Errorf("update: %v, puts %d, reset_on_destroy %v", resp.Diagnostics, len(fake.puts), got.ResetOnDestroy)
+	}
+
+	st := tfValue(t, r, state)
+	ir := &resource.ImportStateResponse{State: tfsdk.State{Schema: st.Schema, Raw: tftypes.NewValue(st.Schema.Type().TerraformType(context.Background()), nil)}}
+	r.ImportState(context.Background(), resource.ImportStateRequest{ID: "_meta"}, ir)
+	var imp PasswordPolicyResourceModel
+	ir.Diagnostics.Append(ir.State.Get(context.Background(), &imp)...)
+	if ir.Diagnostics.HasError() || imp.ResetOnDestroy.IsNull() || imp.ResetOnDestroy.ValueBool() {
+		t.Errorf("import: %v, reset_on_destroy %v", ir.Diagnostics, imp.ResetOnDestroy)
 	}
 }

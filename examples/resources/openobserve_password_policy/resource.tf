@@ -32,4 +32,8 @@ resource "openobserve_password_policy" "this" {
 
   # Sign-in cookies last 12 hours.
   cookie_max_age_secs = 43200
+
+  # Destroying this resource leaves the policy on the server as it is. Set
+  # this to have destroy restore the server's strict defaults instead.
+  reset_on_destroy = false
 }

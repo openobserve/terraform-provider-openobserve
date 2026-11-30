@@ -66,6 +66,7 @@ type PasswordPolicyResourceModel struct {
 	Lockout             types.Object `tfsdk:"lockout"`
 	CookieMaxAgeSecs    types.Int64  `tfsdk:"cookie_max_age_secs"`
 	ApplyToRoot         types.Bool   `tfsdk:"apply_to_root"`
+	ResetOnDestroy      types.Bool   `tfsdk:"reset_on_destroy"`
 }
 
 // PasswordPolicyLockoutModel is the lockout attribute.
@@ -108,12 +109,14 @@ func (r *PasswordPolicyResource) Schema(_ context.Context, _ resource.SchemaRequ
 			"or expire under rotation, and is then refused every request until it sets a new password.\n\n" +
 			"There is one policy per instance, which this resource adopts: the server replaces the whole " +
 			"policy on every write, so an attribute left out of the configuration is set to the server's " +
-			"default, not kept. Destroying the resource resets the policy to the server's defaults, which are " +
-			"strict (15 to 128 characters with every character class required, lockout after 5 failures).\n\n" +
+			"default, not kept.\n\n" +
+			"Destroying the resource only removes it from state and leaves the server's policy as it is. Set " +
+			"`reset_on_destroy = true` to have destroy restore the server's defaults instead, which are strict " +
+			"(15 to 128 characters with every character class required, lockout after 5 failures).\n\n" +
 			"**Raising the complexity requirements flags every native user except root for a forced password " +
 			"reset at their next sign-in.** That happens when `min_length` grows, `max_length` shrinks, or a " +
-			"`require_*` attribute turns on, including when destroying the resource restores the defaults " +
-			"over a looser policy. The plan warns when a change will do this. Root is exempt from rotation " +
+			"`require_*` attribute turns on, including when a destroy with `reset_on_destroy` restores the " +
+			"defaults over a looser policy. The plan warns when a change will do this. Root is exempt from rotation " +
 			"and lockout unless `apply_to_root` is set.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
@@ -208,6 +211,15 @@ func (r *PasswordPolicyResource) Schema(_ context.Context, _ resource.SchemaRequ
 				Description: "Hold root to rotation and lockout like every other native user. Defaults to " +
 					"`false`: root is the only account that can repair a misconfigured policy, and a locked-out " +
 					"root has no remedy from inside the product.",
+			},
+			"reset_on_destroy": schema.BoolAttribute{
+				Optional: true, Computed: true,
+				Default: booldefault.StaticBool(false),
+				Description: "Whether destroying the resource writes the server's default policy. Defaults to " +
+					"`false`, which only removes the resource from state and leaves the policy as it is. The " +
+					"defaults are strict, so restoring them over a looser policy flags every native user except " +
+					"root for a password reset; the plan warns when it will. Not sent to the server; apply a " +
+					"change to it before destroying for it to take effect.",
 			},
 			"lockout": schema.SingleNestedAttribute{
 				Optional: true, Computed: true,
@@ -331,16 +343,16 @@ func (r *PasswordPolicyResource) ModifyPlan(ctx context.Context, req resource.Mo
 	var prev PasswordPolicyAPI
 	switch {
 	case req.Plan.Raw.IsNull():
-		// Destroy: the defaults are written.
+		// Destroy: the defaults are written only with reset_on_destroy.
 		var state PasswordPolicyResourceModel
 		resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
-		if resp.Diagnostics.HasError() {
+		if resp.Diagnostics.HasError() || !state.ResetOnDestroy.ValueBool() {
 			return
 		}
 		prev = passwordPolicyFromModel(ctx, &state, &resp.Diagnostics)
 		if !resp.Diagnostics.HasError() && passwordPolicyStricter(defaultPasswordPolicy(), prev) {
 			resp.Diagnostics.AddWarning("Destroying the password policy raises its complexity requirements",
-				"Destroying openobserve_password_policy restores the server's default policy, which is stricter "+
+				"With reset_on_destroy set, destroying openobserve_password_policy restores the server's default policy, which is stricter "+
 					"than the current one. Every native user except root will be flagged for a forced password "+
 					"reset at their next sign-in.")
 		}
@@ -422,9 +434,17 @@ func (r *PasswordPolicyResource) Read(ctx context.Context, req resource.ReadRequ
 }
 
 func (r *PasswordPolicyResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	var plan PasswordPolicyResourceModel
+	var plan, state PasswordPolicyResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
+		return
+	}
+	// A change to reset_on_destroy alone is not sent to the server.
+	if passwordPolicyFromModel(ctx, &plan, &resp.Diagnostics) == passwordPolicyFromModel(ctx, &state, &resp.Diagnostics) {
+		if !resp.Diagnostics.HasError() {
+			resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+		}
 		return
 	}
 	r.write(ctx, &plan, "updating", &resp.Diagnostics)
@@ -434,9 +454,15 @@ func (r *PasswordPolicyResource) Update(ctx context.Context, req resource.Update
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
-// Delete restores the server's default policy, which is what an instance
-// enforces when nobody configured one.
-func (r *PasswordPolicyResource) Delete(ctx context.Context, _ resource.DeleteRequest, resp *resource.DeleteResponse) {
+// Delete leaves the server's policy as it is, unless reset_on_destroy asks
+// for the server's default policy, which is what an instance enforces when
+// nobody configured one.
+func (r *PasswordPolicyResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
+	var state PasswordPolicyResourceModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() || !state.ResetOnDestroy.ValueBool() {
+		return
+	}
 	_, flagged, err := r.client.PutPasswordPolicy(ctx, defaultPasswordPolicy())
 	if err != nil {
 		summary, detail := passwordPolicyErrorDiag("resetting", err)
@@ -459,7 +485,7 @@ func (r *PasswordPolicyResource) ImportState(ctx context.Context, req resource.I
 		resp.Diagnostics.AddError(summary, detail)
 		return
 	}
-	var state PasswordPolicyResourceModel
+	state := PasswordPolicyResourceModel{ResetOnDestroy: types.BoolValue(false)}
 	applyPasswordPolicyToModel(got, &state)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
