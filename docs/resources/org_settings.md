@@ -5,7 +5,7 @@ subcategory: ""
 description: |-
   Manages an organization's settings: trace field names, scrape interval, query limits, ingestion and streaming toggles, theme colors and cross links. Works on open-source and Enterprise servers.
   Every organization has exactly one set of settings, so this resource adopts it. The server merges each write into what it holds, and so does this resource: only the attributes set in the configuration are written, and every other setting keeps its current value, which is read into state. Removing an attribute from the configuration stops managing it and leaves the server's value as it is; set it explicitly to change it back. light_mode_theme_color, dark_mode_theme_color and max_series_per_query cannot be unset on the server once set.
-  Destroying the resource only removes it from state and changes nothing on the server: the server has no way to reset the settings, and several of their defaults come from the server's own environment (ZO_DEFAULT_SCRAPE_INTERVAL, the default theme colors).
+  Destroying the resource only removes it from state and changes nothing on the server: the server has no way to reset the settings, and several of their defaults come from the server's own environment (ZO_DEFAULT_SCRAPE_INTERVAL, the default theme colors). Until something is written to an organization's settings, the server does not store those defaults, so an unmanaged one can change when the server's environment does.
   streaming_aggregation_enabled and min_auto_refresh_interval are read-only: OpenObserve v1.2.0 ignores them on write, and takes them from its environment.
 ---
 
@@ -15,7 +15,7 @@ Manages an organization's settings: trace field names, scrape interval, query li
 
 Every organization has exactly one set of settings, so this resource adopts it. The server merges each write into what it holds, and so does this resource: only the attributes set in the configuration are written, and every other setting keeps its current value, which is read into state. **Removing an attribute from the configuration stops managing it and leaves the server's value as it is**; set it explicitly to change it back. `light_mode_theme_color`, `dark_mode_theme_color` and `max_series_per_query` cannot be unset on the server once set.
 
-Destroying the resource only removes it from state and changes nothing on the server: the server has no way to reset the settings, and several of their defaults come from the server's own environment (`ZO_DEFAULT_SCRAPE_INTERVAL`, the default theme colors).
+Destroying the resource only removes it from state and changes nothing on the server: the server has no way to reset the settings, and several of their defaults come from the server's own environment (`ZO_DEFAULT_SCRAPE_INTERVAL`, the default theme colors). Until something is written to an organization's settings, the server does not store those defaults, so an unmanaged one can change when the server's environment does.
 
 `streaming_aggregation_enabled` and `min_auto_refresh_interval` are read-only: OpenObserve v1.2.0 ignores them on write, and takes them from its environment.
 

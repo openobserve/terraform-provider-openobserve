@@ -431,6 +431,19 @@ func (r *IncidentIntegrationResource) ImportState(ctx context.Context, req resou
 				"creates and never deletes, so it cannot be managed by this resource.", id, org))
 		return
 	}
+	var cfg map[string]any
+	if json.Unmarshal(got.Config, &cfg) == nil {
+		if _, legacy := cfg["destinations"]; legacy {
+			// The server reads config.destinations as the destinations of an
+			// integration without its own, and config cannot be changed, so
+			// such an integration can never match a valid configuration.
+			resp.Diagnostics.AddError("Cannot import an integration with destinations in its config",
+				fmt.Sprintf("Integration %q keeps its destinations in `config.destinations`, an older spelling "+
+					"that this resource cannot manage because the server cannot change `config`. Recreate it "+
+					"with the destinations in the `destinations` attribute instead.", id))
+			return
+		}
+	}
 	state := IncidentIntegrationResourceModel{
 		ID:                   types.StringValue(incidentIntegrationResourceID(org, id)),
 		IntegrationID:        types.StringValue(id),

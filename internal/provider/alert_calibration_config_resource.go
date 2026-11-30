@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
@@ -179,6 +180,14 @@ func (r *AlertCalibrationConfigResource) Delete(ctx context.Context, req resourc
 		FrequencyMinutes: alertCalibrationDefaultFrequency,
 		WindowMinutes:    alertCalibrationDefaultWindow,
 	})
+	if errors.Is(err, errAlertCalibrationDisabled) {
+		// Nothing can be reset while the feature is off, and refusing would
+		// leave the resource stuck in state.
+		resp.Diagnostics.AddWarning("Alert calibration config not reset",
+			"Alert calibration is disabled on the server (O2_ALERT_CALIBRATION_ENABLED=false), so its config "+
+				"could not be reset to the defaults. It was removed from state and keeps its last values.")
+		return
+	}
 	if err != nil {
 		summary, detail := alertCalibrationErrorDiag("resetting", err)
 		resp.Diagnostics.AddError(summary, detail)

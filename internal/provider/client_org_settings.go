@@ -11,7 +11,11 @@ import (
 // ---------------------------------------------------------------------------
 //
 // An org's settings are served by /api/{org_id}/settings in every edition.
-// A GET of an org that has none stores and returns the defaults. A POST is a
+// A GET of an org that has none returns the defaults without storing them, so
+// those that come from the server's environment (the scrape interval, the
+// theme colors) follow it until something is written. Each node serves the
+// settings from its own cache, which learns of a write made through another
+// node shortly after. A POST is a
 // merge: each field present in the body replaces the stored value and an
 // absent one is kept; a body with no field the server applies is refused with
 // 400 "No valid field found".
@@ -61,8 +65,8 @@ func orgSettingsPath(orgID string) string {
 	return fmt.Sprintf("/api/%s/settings", pathEscape(orgID))
 }
 
-// GetOrgSettings reads an org's settings, which the server creates with the
-// defaults on the first read.
+// GetOrgSettings reads an org's settings, or the defaults when none were
+// ever written.
 func (c *Client) GetOrgSettings(ctx context.Context, orgID string) (*OrgSettingsAPI, error) {
 	var out struct {
 		Data OrgSettingsAPI `json:"data"`

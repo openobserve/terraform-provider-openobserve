@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
@@ -53,6 +54,8 @@ func NewOrgSettingsResource() resource.Resource {
 // OrgSettingsResource manages an organization's settings.
 type OrgSettingsResource struct {
 	client *Client
+	// readBackDelay overrides orgSettingsReadBackDelay, for tests.
+	readBackDelay time.Duration
 }
 
 // OrgSettingsResourceModel holds the Terraform state of an org's settings.
@@ -117,7 +120,9 @@ func (r *OrgSettingsResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"`dark_mode_theme_color` and `max_series_per_query` cannot be unset on the server once set.\n\n" +
 			"Destroying the resource only removes it from state and changes nothing on the server: the " +
 			"server has no way to reset the settings, and several of their defaults come from the server's " +
-			"own environment (`ZO_DEFAULT_SCRAPE_INTERVAL`, the default theme colors).\n\n" +
+			"own environment (`ZO_DEFAULT_SCRAPE_INTERVAL`, the default theme colors). Until something " +
+			"is written to an organization's settings, the server does not store those defaults, so an " +
+			"unmanaged one can change when the server's environment does.\n\n" +
 			"`streaming_aggregation_enabled` and `min_auto_refresh_interval` are read-only: OpenObserve " +
 			"v1.2.0 ignores them on write, and takes them from its environment.",
 		Attributes: map[string]schema.Attribute{
@@ -329,24 +334,67 @@ func (r *OrgSettingsResource) write(ctx context.Context, org string, plan, confi
 	// The server refuses a write with nothing in it.
 	if !reflect.DeepEqual(body, OrgSettingsAPI{}) {
 		if err := r.client.UpdateOrgSettings(ctx, org, body); err != nil {
+			var apiErr *apiError
+			if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusBadRequest &&
+				strings.Contains(apiErr.Body, "No valid field found") {
+				// An open-source server compiles claim_parser_function out of
+				// the write, so a body holding only that has nothing it applies.
+				diags.AddError("OpenObserve applied none of the organization settings",
+					"The server found no setting it supports in the write. claim_parser_function needs "+
+						"OpenObserve Enterprise; remove it from the configuration on an open-source server.\n\n"+
+						err.Error())
+				return
+			}
 			diags.AddError("Error "+action+" organization settings", orgSettingsErrorDetail(org, err))
 			return
 		}
 	}
-	got, err := r.client.GetOrgSettings(ctx, org)
-	if err != nil {
-		diags.AddError("Error reading organization settings", orgSettingsErrorDetail(org, err))
-		return
+	// Each node serves the settings from its own cache and learns of a write
+	// made through another node shortly after, so a read-back that disagrees
+	// is retried before it is taken as a dropped setting.
+	var got *OrgSettingsAPI
+	var ignored []string
+	for attempt := 0; ; attempt++ {
+		var err error
+		got, err = r.client.GetOrgSettings(ctx, org)
+		if err != nil {
+			diags.AddError("Error reading organization settings", orgSettingsErrorDetail(org, err))
+			return
+		}
+		ignored = orgSettingsIgnored(body, got)
+		if len(ignored) == 0 || attempt >= orgSettingsReadBackRetries {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			diags.AddError("Error reading organization settings", ctx.Err().Error())
+			return
+		case <-time.After(r.readBackWait()):
+		}
 	}
-	if ignored := orgSettingsIgnored(body, got); len(ignored) > 0 {
+	if len(ignored) > 0 {
 		diags.AddError("OpenObserve did not keep some organization settings",
-			fmt.Sprintf("The server accepted the write but reads back other values for: %s. A setting the "+
-				"server's edition or version does not support (claim_parser_function needs Enterprise) is "+
-				"accepted and dropped. Remove those attributes from the configuration.",
+			fmt.Sprintf("The server accepted the write but still reads back other values for: %s. A setting "+
+				"the server's edition or version does not support (claim_parser_function needs Enterprise) is "+
+				"accepted and dropped; remove those attributes from the configuration. On a cluster, a node "+
+				"that has not yet seen the write can also answer with the old values; run the apply again.",
 				strings.Join(ignored, ", ")))
 		return
 	}
 	applyOrgSettingsToModel(ctx, org, got, plan, diags)
+}
+
+// How long the read-back after a write waits for the settings to show up.
+const (
+	orgSettingsReadBackRetries = 5
+	orgSettingsReadBackDelay   = 400 * time.Millisecond
+)
+
+func (r *OrgSettingsResource) readBackWait() time.Duration {
+	if r.readBackDelay > 0 {
+		return r.readBackDelay
+	}
+	return orgSettingsReadBackDelay
 }
 
 // orgSettingsIgnored names the fields of sent that the server holds with

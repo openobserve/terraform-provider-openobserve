@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -168,7 +169,7 @@ func crossLink(name, url string, fields ...string) attr.Value {
 func TestOrgSettingsCreateSendsOnlyConfigured(t *testing.T) {
 	t.Parallel()
 	fake, client := newFakeOrgSettings(t)
-	r := &OrgSettingsResource{client: client}
+	r := &OrgSettingsResource{client: client, readBackDelay: time.Millisecond}
 	cfg := orgSettingsConfig()
 	cfg.ScrapeInterval = types.Int64Value(30)
 	cfg.ToggleIngestionLogs = types.BoolValue(false)
@@ -208,7 +209,7 @@ func TestOrgSettingsCreateSendsOnlyConfigured(t *testing.T) {
 func TestOrgSettingsCreateEmpty(t *testing.T) {
 	t.Parallel()
 	fake, client := newFakeOrgSettings(t)
-	r := &OrgSettingsResource{client: client}
+	r := &OrgSettingsResource{client: client, readBackDelay: time.Millisecond}
 	got, diags := createOrgSettings(t, r, orgSettingsConfig())
 	if diags.HasError() {
 		t.Fatalf("create: %v", diags)
@@ -227,7 +228,7 @@ func TestOrgSettingsIgnoredFieldFails(t *testing.T) {
 	t.Parallel()
 	fake, client := newFakeOrgSettings(t)
 	fake.oss = true
-	r := &OrgSettingsResource{client: client}
+	r := &OrgSettingsResource{client: client, readBackDelay: time.Millisecond}
 	cfg := orgSettingsConfig()
 	cfg.ClaimParserFunction = types.StringValue("map_claims")
 	cfg.ScrapeInterval = types.Int64Value(10)
@@ -243,7 +244,7 @@ func TestOrgSettingsIgnoredFieldFails(t *testing.T) {
 func TestOrgSettingsUpdateKeepsUnmanaged(t *testing.T) {
 	t.Parallel()
 	fake, client := newFakeOrgSettings(t)
-	r := &OrgSettingsResource{client: client}
+	r := &OrgSettingsResource{client: client, readBackDelay: time.Millisecond}
 	cfg := orgSettingsConfig()
 	cfg.ScrapeInterval = types.Int64Value(30)
 	cfg.MaxSeriesPerQuery = types.Int64Value(5000)
@@ -274,7 +275,7 @@ func TestOrgSettingsUpdateKeepsUnmanaged(t *testing.T) {
 func TestOrgSettingsDeleteForgets(t *testing.T) {
 	t.Parallel()
 	fake, client := newFakeOrgSettings(t)
-	r := &OrgSettingsResource{client: client}
+	r := &OrgSettingsResource{client: client, readBackDelay: time.Millisecond}
 	cfg := orgSettingsConfig()
 	cfg.ScrapeInterval = types.Int64Value(30)
 	state, diags := createOrgSettings(t, r, cfg)
@@ -296,7 +297,7 @@ func TestOrgSettingsImport(t *testing.T) {
 	fake.data["cross_links"] = []any{map[string]any{"name": "x", "url": "https://x.example.com",
 		"fields": []any{map[string]any{"name": "f", "alias": "f_alias"}}}}
 	fake.data["light_mode_theme_color"] = "#3F7994"
-	r := &OrgSettingsResource{client: client}
+	r := &OrgSettingsResource{client: client, readBackDelay: time.Millisecond}
 	st := tfValue(t, r, orgSettingsConfig())
 	for id, wantErr := range map[string]bool{"default": false, "": true, "a/b": true} {
 		resp := &resource.ImportStateResponse{State: tfsdk.State{Schema: st.Schema, Raw: tftypes.NewValue(st.Schema.Type().TerraformType(context.Background()), nil)}}
@@ -314,5 +315,55 @@ func TestOrgSettingsImport(t *testing.T) {
 		if !got.CrossLinks.Equal(want) || got.LightModeThemeColor.ValueString() != "#3F7994" || got.OrgID.ValueString() != "default" {
 			t.Errorf("import: %+v", got)
 		}
+	}
+}
+
+// On an open-source server a write of only claim_parser_function applies
+// nothing; the diagnostic says it needs Enterprise.
+func TestOrgSettingsOnlyEnterpriseFieldOnOpenSource(t *testing.T) {
+	t.Parallel()
+	fake, client := newFakeOrgSettings(t)
+	fake.oss = true
+	r := &OrgSettingsResource{client: client, readBackDelay: time.Millisecond}
+	cfg := orgSettingsConfig()
+	cfg.ClaimParserFunction = types.StringValue("map_claims")
+	_, diags := createOrgSettings(t, r, cfg)
+	if !diags.HasError() || !strings.Contains(diags.Errors()[0].Detail(), "Enterprise") {
+		t.Errorf("want an Enterprise diagnostic, got %v", diags)
+	}
+}
+
+// A read-back that lags the write, as from another node's cache, is retried.
+func TestOrgSettingsReadBackRetries(t *testing.T) {
+	t.Parallel()
+	fake, _ := newFakeOrgSettings(t)
+	var mu sync.Mutex
+	stale := 2
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		fake.mu.Lock()
+		posted := len(fake.posts) > 0
+		fake.mu.Unlock()
+		mu.Lock()
+		serveStale := req.Method == http.MethodGet && posted && stale > 0
+		if serveStale {
+			stale--
+		}
+		mu.Unlock()
+		if serveStale {
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"scrape_interval": 15.0}})
+			return
+		}
+		fake.serve(w, req)
+	}))
+	t.Cleanup(srv.Close)
+	r := &OrgSettingsResource{client: newClient(srv.URL, "u", "p", "default"), readBackDelay: time.Millisecond}
+	cfg := orgSettingsConfig()
+	cfg.ScrapeInterval = types.Int64Value(30)
+	got, diags := createOrgSettings(t, r, cfg)
+	mu.Lock()
+	left := stale
+	mu.Unlock()
+	if diags.HasError() || got.ScrapeInterval.ValueInt64() != 30 || left != 0 {
+		t.Errorf("create: %v, scrape_interval %v, stale reads left %d", diags, got.ScrapeInterval, left)
 	}
 }

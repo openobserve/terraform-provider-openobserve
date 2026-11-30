@@ -409,7 +409,7 @@ func TestIncidentIntegrationDelete(t *testing.T) {
 // Import takes {org}/{id} or a bare id, and refuses the built-in integration.
 func TestIncidentIntegrationImport(t *testing.T) {
 	t.Parallel()
-	_, client := newFakeIncidentIntegrations(t)
+	fake, client := newFakeIncidentIntegrations(t)
 	r := &IncidentIntegrationResource{client: client}
 	plan := incidentIntegrationPlan("tf_imp")
 	if _, diags := createIncidentIntegration(t, r, plan); diags.HasError() {
@@ -437,6 +437,13 @@ func TestIncidentIntegrationImport(t *testing.T) {
 	}
 	if _, diags := importOne("int0"); !diags.HasError() || !strings.Contains(diags.Errors()[0].Summary(), "default") {
 		t.Errorf("import of the default integration: %v", diags)
+	}
+	fake.mu.Lock()
+	fake.rows = append(fake.rows, fake.row("int9", "tf_legacy", "auto", map[string]any{"destinations": []any{"a"}}, []any{"a"}))
+	fake.mu.Unlock()
+	if _, diags := importOne("int9"); !diags.HasError() ||
+		!strings.Contains(diags.Errors()[0].Summary(), "destinations in its config") {
+		t.Errorf("import of a legacy integration: %v", diags)
 	}
 	if _, diags := importOne("nope"); !diags.HasError() {
 		t.Errorf("import of a missing integration succeeded")

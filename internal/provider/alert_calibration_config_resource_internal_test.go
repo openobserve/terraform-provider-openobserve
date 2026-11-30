@@ -170,3 +170,23 @@ func TestAlertCalibrationConfigUnavailable(t *testing.T) {
 		}
 	}
 }
+
+// Destroy while the feature is switched off drops the resource with a warning.
+func TestAlertCalibrationConfigDeleteWhenDisabled(t *testing.T) {
+	t.Parallel()
+	fake, client := newFakeAlertCalibration(t)
+	r := &AlertCalibrationConfigResource{client: client}
+	state, diags := createAlertCalibration(t, r, alertCalibrationPlan(true, 1440, 43200))
+	if diags.HasError() {
+		t.Fatalf("create: %v", diags)
+	}
+	fake.mu.Lock()
+	fake.mode = "disabled"
+	fake.mu.Unlock()
+	st := tfValue(t, r, state)
+	resp := &resource.DeleteResponse{State: st}
+	r.Delete(context.Background(), resource.DeleteRequest{State: st}, resp)
+	if resp.Diagnostics.HasError() || resp.Diagnostics.WarningsCount() != 1 {
+		t.Errorf("delete: %v", resp.Diagnostics)
+	}
+}

@@ -467,21 +467,16 @@ func (r *PasswordPolicyResource) write(ctx context.Context, plan *PasswordPolicy
 	if diags.HasError() {
 		return
 	}
-	_, flagged, err := r.client.PutPasswordPolicy(ctx, body)
+	stored, flagged, err := r.client.PutPasswordPolicy(ctx, body)
 	if err != nil {
 		summary, detail := passwordPolicyErrorDiag(action, err)
 		diags.AddError(summary, detail)
 		return
 	}
 	warnPasswordPolicyFlagged(flagged, diags)
-	// The PUT echoes the request; the GET is what the server now enforces.
-	got, err := r.client.GetPasswordPolicy(ctx)
-	if err != nil {
-		summary, detail := passwordPolicyErrorDiag("reading", err)
-		diags.AddError(summary, detail)
-		return
-	}
-	applyPasswordPolicyToModel(got, plan)
+	// The PUT answers with the policy it stored. A GET straight after could be
+	// served from another node's cache, which learns of the change later.
+	applyPasswordPolicyToModel(stored, plan)
 }
 
 func warnPasswordPolicyFlagged(flagged int64, diags *diag.Diagnostics) {
