@@ -541,7 +541,12 @@ func TestDowntimeValidateConfig(t *testing.T) {
 			obj := downtimeTarget("alerts").(types.Object).Attributes()
 			obj["tags"] = stringSetOf("prod")
 			m.Targets = types.ListValueMust(downtimeTargetObjType, []attr.Value{types.ObjectValueMust(downtimeTargetAttrTy, obj)})
-		}, "synthetics checks only"},
+		}, ""},
+		"tags on anomaly detections": {func(m *DowntimeResourceModel) {
+			obj := downtimeTarget("anomaly_detections").(types.Object).Attributes()
+			obj["tags"] = stringSetOf("prod")
+			m.Targets = types.ListValueMust(downtimeTargetObjType, []attr.Value{types.ObjectValueMust(downtimeTargetAttrTy, obj)})
+		}, "alerts and synthetics checks only"},
 		"condition on synthetics only": {func(m *DowntimeResourceModel) {
 			m.Targets = types.ListValueMust(downtimeTargetObjType, []attr.Value{downtimeTarget("synthetics")})
 		}, "nothing to narrow"},
