@@ -26,10 +26,11 @@ resource "openobserve_stream" "app_logs" {
 ### `data_retention = 0` inherits a default
 
 On OpenObserve v1.2.0, `0` means the cluster-wide default
-(`ZO_COMPACT_DATA_RETENTION_DAYS`). On later Enterprise releases it means the
-organization's default for the stream type when one is set, and the cluster-wide
-default otherwise. So the same configuration can keep data for a different
-number of days after a server upgrade. Set a number of days explicitly when the
+(`ZO_COMPACT_DATA_RETENTION_DAYS`). Releases after v1.2.0 add per-organization
+retention defaults on Enterprise, and there `0` inherits the organization's
+default for the stream type when one is set (this is what the provider's schema
+documents; it cannot be checked against v1.2.0). So the same configuration can
+keep data for a different number of days after a server upgrade. Set a number of days explicitly when the
 retention matters.
 
 ### Create-or-adopt

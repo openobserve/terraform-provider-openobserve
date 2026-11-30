@@ -9,7 +9,7 @@
 
 All four were added in provider 1.8.0. Each imports as `{org_id}/{id}` or a bare
 `{id}` in the provider's organization, except the domain, which is
-`{org_id}/{status_page_id}/{domain_id}`.
+`{org_id}/{status_page_id}/{domain_id}` or `{status_page_id}/{domain_id}`.
 
 ---
 
@@ -86,9 +86,10 @@ components to existing ones by name, so renaming a component is a new component
 with no history, and reordering keeps every id.
 
 Every `check_ids` entry must be the `synthetic_id` of a check in the same
-organization that the provider's user can read. The server gives the same
-403 for a check that does not exist, which the provider reports as
-`check not readable`.
+organization that the provider's user can read. On Enterprise an unreadable
+check, or one that does not exist, answers 403 `read access to check`, which the
+provider reports as `check not readable`. On open source a check that is not in
+the organization answers 400 `validation: check {id} is not in this org`.
 
 ### Removed settings are cleared
 

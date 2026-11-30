@@ -12,7 +12,8 @@ run; provider summaries are quoted from the provider code.
 |---|---|---|
 | `Status pages are not available on this server` | A bare 404 from the status page routes: the server is older than v1.2.0 or runs with `ZO_SYNTHETICS_ENABLED=false` | Status pages are part of synthetics; enable it |
 | `validation: locations: at least one location is required` | A synthetic check, typically one feeding a status page, with an empty `locations` list | Register a probe location; read `openobserve_synthetic_locations` |
-| `Error ... status page: check not readable` (403 `read access to check`) | A `check_ids` entry is not a check the provider's user can read. The server answers the same for a check that does not exist | Use `openobserve_synthetic.x.synthetic_id` from the same organization |
+| `Error ... status page: check not readable` (403 `read access to check`, Enterprise) | A `check_ids` entry is not a check the provider's user can read, or does not exist | Use `openobserve_synthetic.x.synthetic_id` from the same organization |
+| `validation: check {id} is not in this org` (400, open source) | A `check_ids` entry that is not a check of this organization | Same |
 | `Missing password` | `visibility = "password"` without `password` | Set `password`, or use `public` |
 | `Status page logo_img was not saved` / `favicon_img` | Open source accepts the image and drops it | Enterprise only; remove the attribute |
 | `Status page logo_img was not cleared` | Clearing an image on open source | Only Enterprise changes page images |
@@ -59,7 +60,7 @@ run; provider summaries are quoted from the provider code.
 | `Fleet management is disabled on this server` (503) | `O2_FLEET_ENABLED=false` | Enable it; it is on by default |
 | `Fleet is still in use` (409) | The fleet holds collectors or unrevoked enrollment tokens | Destroy its tokens, and remove or move its collectors in the Fleet UI |
 | `The default fleet cannot be imported` | Importing the built-in `default` fleet | It is not manageable; tokens default to it |
-| `Fleet name already exists` | Renaming onto a taken name | Choose another name |
+| `Fleet name already exists` | Creating or renaming onto a taken name | Choose another name |
 | `Invalid collector configuration` (plan) | The server's validator refused the YAML: no pipelines, an undefined component, a URL provider, or a restricted component | Fix the YAML; the message lists each problem |
 | A configuration plans a change to `yaml` on every run | The provider's user lacks write access to `fleet_configs`, so the server masks credentials in what it returns | Grant write access |
 | `Replacing an enrollment token needs a new name` (plan) | Changing `fleet_id`, `max_uses` or `expires_in_days` replaces the token, and the revoked one keeps its name | Change `name` too, for example with a version suffix |

@@ -45,7 +45,7 @@ other ID is refused.
 ## For section 3, "Expect one diff on the first plan after import"
 
 Some resources cannot import a secret, so their first apply after an import
-sends the configured value again. Verified live for `openobserve_cipher_key`:
+sends the configured value again. Verified against Enterprise v1.2.0 for `openobserve_cipher_key`:
 one in-place update of `store.local`, then a clean plan.
 
 | Resource | Not imported | First plan after import |
@@ -99,10 +99,12 @@ formatting and key order are not drift.
 across a reorder: planned components are paired with existing ones by `name`.
 Renaming a component is a new component.
 
-**Case-insensitive email matching** (1.7.0+): `openobserve_user`,
-`openobserve_service_account`, `openobserve_oncall_team_member` and the `users`
-of roles and groups keep the configured spelling when the server holds the same
-email in lowercase.
+**Case-insensitive email matching**: `openobserve_user`,
+`openobserve_service_account` and the `users` of roles and groups (1.7.0+), and
+`openobserve_oncall_team_member` (1.8.0), keep the configured spelling when the
+server holds the same email in lowercase. On a user or service account `email`
+is still `RequiresReplace`, so editing only its case plans a replacement; an
+on-call team member does not.
 
 **Read-back with retry**: `openobserve_stream` (1.4.2+), `openobserve_user`
 (1.7.1+, up to 15 seconds), `openobserve_org_settings`, and

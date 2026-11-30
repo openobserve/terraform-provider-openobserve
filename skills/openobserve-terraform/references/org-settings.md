@@ -31,7 +31,10 @@ with only `scrape_interval` set touches nothing else.
 
 On the password policy, alert calibration and fleet settings, destroy only
 drops the resource from state by default. With `reset_on_destroy = true` it
-writes the server's defaults, and the plan warns before it does.
+writes the server's defaults. Alert calibration and fleet settings always warn
+in the plan before that destroy; the password policy warns only when the
+defaults are stricter than the policy in force, because only then are users
+flagged for a reset.
 
 **It is not sent to the server and is read from state at destroy time.** Setting
 it and destroying in the same run has no effect: apply the change to

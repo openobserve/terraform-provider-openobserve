@@ -56,7 +56,7 @@ The server refuses while any stream field still uses it:
 which also means it cannot be **replaced** while associated. Interpolate
 `pattern_id` into the associations: a replacement of the pattern then also
 replaces each association, and Terraform removes the associations before the
-pattern and creates them after it. This was verified live: changing
+pattern and creates them after it. Verified against Enterprise v1.2.0: changing
 `description` with an interpolated `pattern_id` replaces both cleanly.
 
 With a hardcoded `pattern_id`, or an association made in the UI, the delete
@@ -230,7 +230,7 @@ LDAP credentials. The provider keeps the configured values in state, so:
 - **a change made outside Terraform to any of them is not detected;**
 - **an import has no secrets in state**, so the first plan after it shows
   `store.local` (or the Akeyless credentials) being added, and the apply sends
-  them again. This was verified live: one in-place update, then a clean plan.
+  them again. Verified against Enterprise v1.2.0: one in-place update, then a clean plan.
 
 All of them are in Terraform state in plain text. Treat state as a secret.
 

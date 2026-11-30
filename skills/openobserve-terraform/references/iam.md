@@ -83,9 +83,10 @@ password.
 OpenObserve **lowercases an email when it creates the account**, and its
 lookups ignore case. Since provider 1.7.0:
 
-- **The configured spelling is kept in state.** `email = "Alice@Example.com"`
-  reads back as `alice@example.com`, and the provider treats the two as the same
-  account, in reads and in imports, on `openobserve_user` and
+- **The configured spelling is kept in state.** With
+  `email = "Alice@Example.com"` the server returns `alice@example.com`; the
+  provider treats the two as the same account and keeps `Alice@Example.com` in
+  state, in reads and in imports, on `openobserve_user` and
   `openobserve_service_account`. Before 1.7.0 this failed the first apply with
   "Provider produced inconsistent result after apply" and planned a replacement
   on every run after it.

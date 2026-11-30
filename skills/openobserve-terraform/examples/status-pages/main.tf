@@ -5,8 +5,10 @@
 # do not exist. Pages and components work on open source and Enterprise;
 # logo_img, favicon_img and custom domains need Enterprise.
 #
-# A check with no registered probe location saves and never runs, so the
-# page then shows no data. That does not stop this example from applying.
+# The deployment needs at least one registered probe location: with none,
+# every check is refused with `locations: at least one location is required`.
+# A location no agent has checked in to accepts the checks, which then never
+# run, so the page shows no data.
 #
 # Credentials come from the environment: OPENOBSERVE_ENDPOINT,
 # OPENOBSERVE_USERNAME, OPENOBSERVE_PASSWORD, OPENOBSERVE_ORG_ID.
