@@ -62,8 +62,8 @@ instant).
 | `repeat` | Required | Window |
 |---|---|---|
 | `none` (default) | `starts_at`, `ends_at` | `starts_at` to `ends_at`, 1 minute to 7 days |
-| `daily` | `starts_at`, `start_time_local`, `duration_secs` | `duration_secs` (60 s to 7 days) starting at `start_time_local` (`HH:MM`) in `timezone` |
-| `weekly` | as `daily`, plus `weekdays` | the same, on `weekdays`, 1 (Monday) to 7 (Sunday) |
+| `daily` | `starts_at`, `start_time_local`, `duration_secs` | `duration_secs` (60 s to 1 day, since windows may not overlap) starting at `start_time_local` (`HH:MM`) in `timezone` |
+| `weekly` | as `daily`, plus `weekdays` | the same, on `weekdays`, 1 (Monday) to 7 (Sunday); at most the gap between two chosen days, and never over 7 days |
 
 ```hcl
 schedule {
@@ -213,9 +213,11 @@ downtime cancelled in the UI is likewise not rescheduled by an update; an
 update to one whose record retention has deleted fails with `Downtime not
 found` and the same advice.
 
-**Updates.** The update carries the version it was read at; a concurrent
-change in the UI makes it fail with `Someone changed this downtime since you
-loaded it. Reload and try again.`, and the next refresh picks the change up.
+**Updates.** The provider re-reads the downtime just before writing and sends
+that version, so an edit made in the UI after the plan is overwritten without
+an error. Only an edit landing between that read and the write fails, with
+`Someone changed this downtime since you loaded it. Reload and try again.`;
+apply again.
 Quick mutes created from an alert's page carry `alert_groups` and
 `end_on_clear`, which have no attribute; the provider sends back what the
 server holds.

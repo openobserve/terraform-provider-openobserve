@@ -44,7 +44,8 @@ field except `silence`, meaning `period`, `operator`, `threshold`,
 
 The provider's schema simply has no attributes for any of these, so this is a
 compile-time fact rather than a runtime surprise. **`silence` is the only
-scheduling attribute.**
+scheduling attribute**, alongside the pending period below, which is not a
+schedule.
 
 **`pending_period_sec` is accepted** (provider 1.4.0+): the expression has to
 stay true this many seconds before the composite fires. It matters more here

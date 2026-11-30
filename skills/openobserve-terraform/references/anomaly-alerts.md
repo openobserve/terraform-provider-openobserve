@@ -81,7 +81,7 @@ Intervals are a whole number and a unit: `30s`, `5m`, `1h`, `1d`.
 | `histogram_interval` divides the bucketing origin, 2001-01-01T00:00:00Z (978307200 s). `30s`, `1m`, `5m`, `10m`, `15m`, `30m`, `90m`, `1h`, `2h`, `3h`, `4h`, `6h`, `12h`, `1d` qualify; `7m`, `11m`, `5h`, `7h`, `10h`, `2d` do not | `plan` | `histogram_interval is off the bucket grid` |
 | `schedule_interval` at least 60 seconds | server | `must be at least 60 seconds` |
 | `schedule_interval` not shorter than, and a whole multiple of, `histogram_interval` | server | `must not be shorter than histogram_interval`, then `must be a whole multiple of histogram_interval` |
-| `detection_window_seconds` at least `schedule_interval` plus `histogram_interval` | server | `detection_window_seconds must be at least schedule_interval plus histogram_interval` |
+| `detection_window_seconds` at least `schedule_interval` plus `histogram_interval` | server | `must not be shorter than schedule_interval`, then `detection_window_seconds must be at least schedule_interval plus histogram_interval` |
 | `alert_window_buckets` x `histogram_interval` at most 24 hours | server | `must span at most 24h` |
 
 The grid rule exists because an interval that does not divide the origin puts
@@ -109,10 +109,11 @@ of history (`training_window_days`, default 28), and repeats every
 exposed read-only: `band_grouping` (`weekend_hour` or `global`; older builds
 may report `hour_of_week` or `hour_of_day` until they retrain), `band_k`,
 `training_data_start_us`, `training_data_end_us`, `is_trained`, and `status`
-(`waiting`, `training`, `ready`, `failed`, `disabled`). **They are null right
-after the first apply**; a later refresh picks them up. An update keeps them
-at their planned values even if training finished between plan and apply, so
-it never reports an inconsistent result.
+(`waiting`, `training`, `ready`, `failed`, `disabled`). **`band_grouping`,
+`band_k` and the training span are null right after the first apply** (and
+`is_trained` false); a later refresh picks them up. An update keeps all six at
+their planned values even if training finished between plan and apply, so it
+never reports an inconsistent result.
 
 ---
 
@@ -169,7 +170,7 @@ still above the level that fires it.
 | Diagnostic summary | Cause |
 |---|---|
 | `Anomaly alerts require OpenObserve Enterprise` | Open-source server: the routes do not exist and answer 404. The provider tells this apart from a missing alert by reading `build_type` from `/config` |
-| `OpenObserve is too old for openobserve_anomaly_alert` | A server older than v1.1.0 has no band settings and drops them. The provider deletes what it just created and keeps nothing in state, so the resource is not tainted and recreated into the same failure |
+| `OpenObserve is too old for openobserve_anomaly_alert` | A server older than v1.1.0 has no band settings and drops them. When the organization's existing anomaly alerts already show that, the provider refuses before creating anything; otherwise it deletes what it just created and keeps nothing in state, so the resource is not tainted and recreated into the same failure |
 | `Anomaly detection is disabled on this server` | 403 `Anomaly detection is disabled`: the server runs with `O2_ANOMALY_DETECTION_DISABLED=true` |
 | `Error ... anomaly alert: unauthorized` | 401. Wrong credentials, **or** the `org_id` does not exist or the user is not a member: OpenObserve answers both the same way |
 

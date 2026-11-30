@@ -5,7 +5,7 @@ the named section; new sections go after "Composite alerts". -->
 
 | Message | Cause | Fix |
 |---|---|---|
-| `Group by column <col> not found on stream <stream>` (400) | A `custom` aggregation's `group_by` names a column the stream's schema does not have yet. v1.2.0 checks at save, and a stream declared in Terraform has only `_timestamp` until data arrives | Ingest one record carrying the column, then apply again |
+| `Group by column <col> not found on stream <stream>` (400), or `Aggregation column <col> not found on stream <stream>` | A `custom` aggregation's `group_by` or `having.column` names a column the stream's schema does not have yet. v1.2.0 checks at save, and a stream declared in Terraform has only `_timestamp` until data arrives | Ingest one record carrying the column, then apply again |
 | `cannot be combined with a group-count threshold` | A multi-alert (aggregation or PromQL) with a count gate other than `>= 1` or `> 0` | Leave `operator`/`threshold` at `>= 1` |
 | `needs an ordered comparison (>, >=, <, <=)` | A multi-alert whose `having` or `promql_condition` uses `=`, `!=` or a word operator | Use an ordered operator |
 | `cannot yet be combined with incident creation` | `creates_incident = true` on a multi-alert | Turn one of them off |
@@ -25,6 +25,7 @@ the named section; new sections go after "Composite alerts". -->
 |---|---|---|
 | `must not be shorter than histogram_interval` / `must be a whole multiple of histogram_interval` | `schedule_interval` shorter than, or not a multiple of, `histogram_interval` | For example `histogram_interval = "5m"`, `schedule_interval = "15m"` |
 | `must be at least 60 seconds` | `schedule_interval` under a minute | Raise it |
+| `must not be shorter than schedule_interval` | `detection_window_seconds` below `schedule_interval` | Raise `detection_window_seconds` |
 | `detection_window_seconds must be at least schedule_interval plus histogram_interval` | Look-back too short, so buckets between runs would never be scored | Raise `detection_window_seconds` |
 | `must span at most 24h` | `alert_window_buckets` x `histogram_interval` over a day | Fewer buckets or a shorter interval |
 | `custom_sql histogram() must state its interval explicitly` | `histogram(_timestamp)` without the interval | Write `histogram(_timestamp, '<histogram_interval>')` |
@@ -55,7 +56,7 @@ the named section; new sections go after "Composite alerts". -->
 |---|---|---|
 | `child_is_composite` (400) | A composite named as a child, on OpenObserve releases after v1.2.0 (v1.2.0 allows one level) | Name the other composite's children directly |
 
-## Provider-side errors (append rows)
+## Provider-side errors (append rows; all of these are raised during `plan`)
 
 | Message fragment | Meaning |
 |---|---|
@@ -65,16 +66,23 @@ the named section; new sections go after "Composite alerts". -->
 | `Rule mode with a pending period is a multi-alert` | Rule mode, a `pending_period_sec`, and no `promql_multi_alert = true` |
 | `recovery_destinations needs notify_on_recovery` | Recovery destinations while recovery is off, including unset on a new alert |
 | `... does not apply to a real-time alert` | `notify_on_recovery`, `keep_firing_for`, `suppress_repeats` or `recovery_destinations` with `is_real_time = true` |
-| `Recovery notifications are on for this alert` (apply) | Making an alert real-time while the server has recovery on and the attribute is unset. Write `notify_on_recovery = false` |
 | `Invalid runbook_url` | Not an `http(s)://` URL with a host, has whitespace, or over 2048 characters. `""` clears it |
-| `The server did not keep this setting` | The server is older than an alert setting (`recovery_destinations`, `keep_firing_for`, `runbook_url`, `oncall_team`: v1.1.0; `suppress_repeats`, `promql_rule_mode`: v1.2.0-rc1). A warning on create, an error on update |
-| `Alert folder not found` (warning) | The alert is in no folder the credentials can list; `folder_id` keeps its last value |
 | `histogram_interval is off the bucket grid` | An anomaly interval that does not divide 2001-01-01T00:00:00Z, such as `7m` or `5h` |
 | `Recover percent above fire percent` | `alert_window_recover_pct` greater than `alert_window_fire_pct` |
+| `Window out of range` / `Window longer than the time between repeats` | A one-time window outside 1 minute to 7 days, or a recurring window that would overlap the next |
+| `Reminder too early` / `Reminder longer than the window` | `ending_soon_lead_secs` under 60, or longer than the window |
+| `Condition has nothing to narrow` | A downtime `condition` where every target is synthetics |
+
+## Provider diagnostics at apply, refresh or destroy (new section after "Provider-side errors")
+
+These come from the provider, but only once it has talked to the server.
+
+| Message fragment | Meaning |
+|---|---|
+| `Recovery notifications are on for this alert` (apply) | Making an alert real-time while the server has recovery on and the attribute is unset. Write `notify_on_recovery = false` |
+| `The server did not keep this setting` | The server is older than an alert setting (`recovery_destinations`, `keep_firing_for`, `runbook_url`, `oncall_team`: v1.1.0; `suppress_repeats`, `promql_rule_mode`: v1.2.0-rc1). A warning on create, an error on update |
+| `Alert folder not found` (warning) | The alert is in no folder the credentials can list; `folder_id` keeps its last value |
 | `Anomaly alerts require OpenObserve Enterprise` | Open-source server |
 | `OpenObserve is too old for openobserve_anomaly_alert` | Server older than v1.1.0; the provider removes what it created |
 | `Downtimes require OpenObserve Enterprise v1.2.0-rc1 or later` | Open-source or older server |
 | `Downtime kept by the server` (warning) | A downtime that corrected SLO slices was cancelled and left to retention instead of deleted |
-| `Window out of range` / `Window longer than the time between repeats` | A one-time window outside 1 minute to 7 days, or a recurring window that would overlap the next |
-| `Reminder too early` / `Reminder longer than the window` | `ending_soon_lead_secs` under 60, or longer than the window |
-| `Condition has nothing to narrow` | A downtime `condition` where every target is synthetics |

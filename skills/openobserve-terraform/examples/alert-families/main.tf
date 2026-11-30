@@ -56,8 +56,9 @@ locals {
 # Also shows the recovery and runbook settings (provider 1.6.0+, OpenObserve
 # v1.1.0+; suppress_repeats needs v1.2.0-rc1 and only takes effect on
 # Enterprise). Each one left unset keeps whatever the server holds, so a value
-# set in the UI survives an unrelated change. None of them is accepted on a
-# real-time alert.
+# set in the UI survives an unrelated change. The four recovery settings
+# (notify_on_recovery, recovery_destinations, keep_firing_for,
+# suppress_repeats) are refused on a real-time alert; runbook_url is not.
 
 resource "openobserve_alert" "sql_threshold" {
   name         = "families-sql-threshold"
@@ -67,8 +68,8 @@ resource "openobserve_alert" "sql_threshold" {
   stream_name  = openobserve_stream.app_logs.name
 
   notify_on_recovery = true
-  # Empty or unset sends the recovery to `destinations`. Needs
-  # notify_on_recovery = true, which a new alert does not have by default.
+  # Empty sends the recovery to `destinations`; unset keeps the server's list.
+  # Needs notify_on_recovery = true, which a new alert does not have by default.
   recovery_destinations = local.common.destinations
   keep_firing_for       = 300 # seconds clear before it recovers, 0 to 86400
   suppress_repeats      = true

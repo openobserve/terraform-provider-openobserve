@@ -167,7 +167,7 @@ pretty-printed `file()` failed with `Provider produced inconsistent result
 after apply`. A state written by an older provider can show one in-place
 update of the attribute on the first plan after upgrading.
 
-`custom` is also the family that supports `aggregation`; see section 5.
+`custom` is also the family that supports `aggregation`; see section 6.
 
 #### Operators, and their exact spelling
 
@@ -431,7 +431,7 @@ trigger_condition {
 `is_real_time = true` on the alert evaluates as matching data arrives rather
 than on a schedule. A real-time alert cannot be a composite child, because it
 produces no scheduled state for a composite to read, and it takes none of the
-recovery settings in section 9.
+recovery settings in section 9 (`runbook_url` and `oncall_team` are fine).
 
 ### `operator` and `threshold` keep the server's value when unset
 
@@ -527,12 +527,14 @@ query_condition {
 Aggregation multi-alerts require a non-empty `group_by` and an orderable
 operator.
 
-> **The `group_by` columns must already be in the stream's schema.**
-> OpenObserve v1.2.0 checks this when a `custom` alert is saved, and a stream
-> that was only declared in Terraform has `_timestamp` and nothing else until
-> data arrives:
+> **The `group_by` and `having.column` columns must already be in the
+> stream's schema.** OpenObserve v1.2.0 checks this when a `custom` alert is
+> saved, and a stream that was only declared in Terraform has `_timestamp` and
+> nothing else until data arrives:
 >
 > `HTTP 400: Group by column service not found on stream app_logs`
+>
+> (and `Aggregation column <col> not found on stream <stream>` for `having`)
 >
 > In a fresh organization, ingest one record carrying the column before
 > applying the alert. A `sql` alert is not checked this way.
@@ -572,8 +574,9 @@ notification. Rewriting it as a `custom` alert with an `aggregation` block and
 ### Rules every multi-alert follows
 
 These apply to an aggregation multi-alert and a PromQL multi-alert alike. The
-server checks them on every save; the provider does not catch them during
-`plan`, so they arrive as an apply-time 400 with these messages:
+server checks them on every save. Apart from `warning_threshold` on an
+aggregation alert, which the provider refuses during `plan` whatever the
+gate, they arrive as an apply-time 400 with these messages:
 
 | Rule | Server message fragment |
 |---|---|

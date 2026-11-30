@@ -57,7 +57,8 @@ before. Set `folder_id` to keep it where it is.
 
 **Training state (anomaly alerts).** `band_k`, `band_grouping`, the training
 span, `is_trained` and `status` change in the background as training runs.
-They are null right after the first apply, and an update keeps them at their
+The band and the span are null right after the first apply (`is_trained` is
+false until training finishes), and an update keeps all of them at their
 planned values even if training finished in between; the next refresh picks
 them up. A change in them is never resource drift.
 
