@@ -11,6 +11,11 @@ Enterprise-only endpoints answer `403 {"code":403,"message":"Not Supported"}` on
 open source. The provider converts that into a diagnostic naming the feature and
 the required `ZO_OPENFGA_ENABLED=true`, rather than surfacing a bare 403.
 
+The instance-wide password policy (`openobserve_password_policy`), which can
+force every native user to reset their password, and the per-user RUM token
+(`openobserve_rum_token`) are in `org-settings.md`. On-call team membership
+(`openobserve_oncall_team_member`) matches emails the same case-insensitive way.
+
 ---
 
 ## 1. Users
@@ -73,11 +78,64 @@ error.
 Terraform state. It is only used at creation; changing it updates the user's
 password.
 
+### Email case
+
+OpenObserve **lowercases an email when it creates the account**, and its
+lookups ignore case. Since provider 1.7.0:
+
+- **The configured spelling is kept in state.** `email = "Alice@Example.com"`
+  reads back as `alice@example.com`, and the provider treats the two as the same
+  account, in reads and in imports, on `openobserve_user` and
+  `openobserve_service_account`. Before 1.7.0 this failed the first apply with
+  "Provider produced inconsistent result after apply" and planned a replacement
+  on every run after it.
+- **Every email sent to the server is lowercase**: API paths
+  (`/users/{email}`, `/service_accounts/{email}`), the create body, and role and
+  group `users` lists. This matters because a role grant is recorded under the
+  spelling it is sent, not the account's, so a mixed-case grant reached nobody
+  and the plan showed no problem.
+
+`email` is still `RequiresReplace`, so editing only its case in the
+configuration plans a replacement. Pick a spelling and keep it.
+
+### Removing `custom_roles` revokes them
+
+The update endpoint reads an absent or empty role list as "leave the custom
+roles alone". Since 1.7.0 the provider sends an explicit empty list when the
+configuration no longer names any role it granted, so deleting the attribute or
+setting `custom_roles = []` revokes them. Before 1.7.0 both reported success and
+left every role granted.
+
+A user whose state never had `custom_roles` is not affected, so grants made
+through `openobserve_role.users` stay in place.
+
+`custom_roles` is not read back from the server: a role granted or revoked in
+the UI does not show as drift on this attribute. Read `roles` on the
+`openobserve_user` data source to see what the account actually holds.
+
+### The read-back waits for role changes (1.7.1)
+
+OpenObserve serves user roles and names from caches that every node refreshes in
+the background, so the read right after a write can return the previous `role`,
+and a user just added to an organization can be missing from the list. Since
+1.7.1 the provider retries that read with backoff, for up to 15 seconds, until
+the user shows the planned `role`, `first_name` and `last_name`. If it still
+has not after 15 seconds, the apply fails with:
+
+> `User does not show the values written`
+
+naming the values. The change was accepted; running apply again finishes it.
+Before 1.7.1 the same race failed with "Provider produced inconsistent result
+after apply".
+
 ### Import
 
 ```bash
 terraform import openobserve_user.alice default/alice@example.com
 ```
+
+The email in the import ID may be in any case; the spelling in the ID is what
+state keeps.
 
 ---
 
@@ -101,6 +159,9 @@ output "ci_token" {
 
 An imported service account has an empty `token`. Change `rotate_token` to issue
 a fresh one.
+
+`email` follows the same case rules as a user's: lowercase on the server and in
+every request, configured spelling kept in state (since 1.7.0).
 
 `rotate_token` is an arbitrary string; the provider rotates whenever it changes.
 Using a date or a quarter makes the intent legible in a diff.
@@ -176,6 +237,22 @@ than rewriting.
 The role update endpoint takes `{add, remove}`, so the provider reads current
 permissions, diffs, and sends the difference.
 
+### Member emails (`users` on roles and groups)
+
+The server records a membership under the exact spelling it is sent, while
+accounts are stored lowercase. Since 1.7.0 the provider:
+
+- sends every `users` entry lowercase, and keeps the configured spelling in
+  state when the server holds the lowercase form;
+- refuses, during plan, the same email twice in different case
+  (`Same email listed twice`): both name one account, the server keeps one
+  membership, and a two-element set could never match it;
+- shows a member the server holds **in mixed case** (granted by an earlier
+  release, or by a raw API call) in lowercase. That differs from a mixed-case
+  configuration, so the first plan after upgrading shows a change, and applying
+  it grants the lowercase form, which is the one that reaches the account, and
+  revokes the mixed-case one.
+
 ---
 
 ## 4. Groups (Enterprise)
@@ -189,6 +266,8 @@ resource "openobserve_group" "sre" {
 ```
 
 Same name restriction as roles: `[a-zA-Z0-9_]` only, checked during `plan`.
+`users` follows the same email rules as a role's `users` (section 3): sent
+lowercase, configured spelling kept, duplicates by case refused.
 
 ### Two server bugs the provider works around
 
