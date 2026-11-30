@@ -132,3 +132,56 @@ func TestUserMatchesPlanIgnoresUnset(t *testing.T) {
 		t.Fatal("a planned role that differs must not match")
 	}
 }
+
+// missingUserServer leaves the user out of the list for the first missingReads
+// reads, the way a node does before its cache picks up a new membership.
+func missingUserServer(t *testing.T, missingReads int64) (*httptest.Server, *atomic.Int64) {
+	t.Helper()
+	var reads atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		users := []UserAPI{{Email: "jane@example.com", Role: "user"}}
+		if reads.Add(1) <= missingReads {
+			users = nil
+		}
+		_ = json.NewEncoder(w).Encode(UserListAPI{Data: users})
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &reads
+}
+
+func TestUserReadIntoWaitsForNewUser(t *testing.T) {
+	shortenUserReadBack(t, 5*time.Second)
+	srv, reads := missingUserServer(t, 2)
+	r := &UserResource{client: newClient(srv.URL, "u", "p", "default")}
+
+	model := plannedUser()
+	var diags diag.Diagnostics
+	r.readInto(context.Background(), "default", "jane@example.com", &model, &diags)
+
+	if diags.HasError() {
+		t.Fatalf("unexpected diagnostics: %v", diags)
+	}
+	if got := model.Role.ValueString(); got != "user" {
+		t.Fatalf("role: got %q, want user", got)
+	}
+	if got := reads.Load(); got != 3 {
+		t.Fatalf("reads: got %d, want 3 (two misses, one hit)", got)
+	}
+}
+
+func TestUserReadIntoFailsWhenUserNeverShowsUp(t *testing.T) {
+	shortenUserReadBack(t, 50*time.Millisecond)
+	srv, reads := missingUserServer(t, 1<<62)
+	r := &UserResource{client: newClient(srv.URL, "u", "p", "default")}
+
+	model := plannedUser()
+	var diags diag.Diagnostics
+	r.readInto(context.Background(), "default", "jane@example.com", &model, &diags)
+
+	if !diags.HasError() {
+		t.Fatal("want an error when the user never appears")
+	}
+	if reads.Load() < 2 {
+		t.Fatalf("reads: got %d, want at least one retry", reads.Load())
+	}
+}

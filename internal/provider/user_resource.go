@@ -336,9 +336,10 @@ func (r *UserResource) ImportState(ctx context.Context, req resource.ImportState
 // node, the one that took the write included, refreshes only when the
 // coordinator event for the change arrives. The read is therefore retried,
 // with backoff, until every planned value shows up or userReadBackTimeout
-// passes. A value that never shows up is still stored, so Terraform reports it
-// as before. Once one read has succeeded, a failed retry stops the retries and
-// keeps that read, with a warning, instead of failing the apply.
+// passes. A user missing from the list is retried the same way. A value that
+// never shows up is still stored, so Terraform reports it as before. Once one
+// read has succeeded, a failed retry stops the retries and keeps that read,
+// with a warning, instead of failing the apply.
 func (r *UserResource) readInto(ctx context.Context, org, email string, model *UserResourceModel, diags *diag.Diagnostics) {
 	planned := *model
 	deadline := time.Now().Add(userReadBackTimeout)
@@ -360,18 +361,23 @@ func (r *UserResource) readInto(ctx context.Context, org, email string, model *U
 			diags.AddError("Error reading user after write", err.Error())
 			return
 		}
+		canRetry := time.Now().Add(interval).Before(deadline)
 		if user == nil {
-			diags.AddError("User not found after write", fmt.Sprintf("User %q was not found in org %q after being written.", email, org))
-			return
+			// A user just added to the organization is missing from the list
+			// until the same cache refresh, so a miss is retried too.
+			if !canRetry {
+				diags.AddError("User not found after write", fmt.Sprintf("User %q was not found in org %q after being written.", email, org))
+				return
+			}
+		} else {
+			got := planned
+			r.applyUserToModel(user, &got)
+			if userMatchesPlan(planned, got) || !canRetry {
+				*model = got
+				return
+			}
+			last = &got
 		}
-
-		got := planned
-		r.applyUserToModel(user, &got)
-		if userMatchesPlan(planned, got) || !time.Now().Add(interval).Before(deadline) {
-			*model = got
-			return
-		}
-		last = &got
 
 		select {
 		case <-ctx.Done():
