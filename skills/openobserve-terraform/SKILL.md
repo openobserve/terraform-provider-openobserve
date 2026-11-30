@@ -290,7 +290,7 @@ the server's values alone unless `reset_on_destroy = true`.
 **On-call is built in dependency order, and references are what enforce it.**
 A member must be on the team before a shift rule names them, a policy names
 rotations by the `id` given in the schedule, and the server refuses to delete a
-team that is the routing default or that an alert or integration names. Build
+team that is the routing default or that an alert names. Build
 shift-rule `members` from the member resources, reference rotation IDs through
 `openobserve_oncall_schedule.x.rotation[n].id`, and reference
 `openobserve_oncall_team.x.id` everywhere; Terraform then creates and destroys
