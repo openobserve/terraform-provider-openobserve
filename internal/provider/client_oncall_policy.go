@@ -170,10 +170,11 @@ func oncallPolicyErrorDiag(action string, err error) (string, string) {
 					"PUT to change a policy).\n\n" + err.Error()
 		case http.StatusBadRequest, http.StatusUnprocessableEntity:
 			return "Error " + action + " on-call escalation policy: the server refused it",
-				"OpenObserve refused the policy. A `user_emails` entry must be a member of the team (add it with " +
-					"`openobserve_oncall_team_member` first, and reference that resource so it is created before " +
-					"the policy), and every `destinations` entry must be an existing alert destination that is not " +
-					"a Slack app or Jira destination.\n\n" + err.Error()
+				"OpenObserve refused the policy; its message below says why. The usual causes: a `user_emails` " +
+					"entry that is not a member of the team (add it with `openobserve_oncall_team_member` and " +
+					"reference that resource, so the membership is created before the policy), or a `destinations` " +
+					"entry that is not an existing alert destination, or is a Slack app or Jira destination.\n\n" +
+					err.Error()
 		case http.StatusConflict:
 			return "Error " + action + " on-call escalation policy: conflict",
 				"OpenObserve answered 409. A policy that pages on `slack` is refused while the cluster's nodes run " +

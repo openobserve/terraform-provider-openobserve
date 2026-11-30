@@ -478,8 +478,8 @@ func validateOncallPolicyChannels(rung OncallPolicyRungModel, pages bool, at pat
 	if len(personal) > 0 && !hasEmail {
 		sort.Strings(personal)
 		diags.AddAttributeError(at.AtName("channels"), "Channels need email",
-			fmt.Sprintf("A rung that pages on %s must also page on `email`, which the server requires so "+
-				"that every page leaves a written record. Add \"email\" to `channels`.", strings.Join(personal, " and ")))
+			fmt.Sprintf("The server requires a rung that pages on %s to page on `email` as well. Add "+
+				"\"email\" to `channels`.", strings.Join(personal, " and ")))
 	}
 }
 
@@ -620,6 +620,12 @@ func (r *OncallEscalationPolicyResource) ImportState(ctx context.Context, req re
 // write PUTs the planned policy and maps what the server stored back onto
 // the model.
 func (r *OncallEscalationPolicyResource) write(ctx context.Context, org string, m *OncallEscalationPolicyModel, diags *diag.Diagnostics) {
+	// Again, now that every value is known: a value unknown at validation
+	// could still put rungs out of the order Read returns them in.
+	validateOncallPolicyRungs(ctx, m.Rungs, diags)
+	if diags.HasError() {
+		return
+	}
 	body := oncallPolicyWriteFromModel(ctx, m, diags)
 	if diags.HasError() {
 		return
