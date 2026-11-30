@@ -331,47 +331,49 @@ func (r *UserResource) ImportState(ctx context.Context, req resource.ImportState
 
 // readInto reads the user back after a write and stores it in model.
 //
-// OpenObserve can answer that read with the role from before the write: the
-// user list serves roles from an in-memory organization-user cache that every
-// node, the one that took the write included, refreshes only when the
-// coordinator event for the change arrives. The read is therefore retried,
-// with backoff, until every planned value shows up or userReadBackTimeout
-// passes. A value that never shows up is still stored, so Terraform reports it
-// as before. Once one read has succeeded, a failed retry stops the retries and
-// keeps that read, with a warning, instead of failing the apply.
+// OpenObserve can answer that read with the values from before the write: the
+// user list serves roles and names from in-memory caches that every node, the
+// one that took the write included, refreshes only when the coordinator event
+// for the change arrives, and a user just added to the organization is missing
+// from the list until then. The read is therefore retried, with backoff, until
+// every planned value shows up or userReadBackTimeout passes. A failed read is
+// retried the same way. If the planned values still have not shown up by then,
+// the apply fails with an error that names them.
 func (r *UserResource) readInto(ctx context.Context, org, email string, model *UserResourceModel, diags *diag.Diagnostics) {
 	planned := *model
 	deadline := time.Now().Add(userReadBackTimeout)
 	interval := userReadBackInterval
-	var last *UserResourceModel
 	for {
 		user, err := r.client.GetUser(ctx, org, email)
-		if (err != nil || user == nil) && last != nil {
-			reason := "the user was not found"
-			if err != nil {
-				reason = err.Error()
+		canRetry := time.Now().Add(interval).Before(deadline)
+		switch {
+		case err != nil:
+			if !canRetry {
+				diags.AddError("Error reading user after write", err.Error())
+				return
 			}
-			diags.AddWarning("User may not reflect the latest write",
-				fmt.Sprintf("Re-reading user %q after the write failed (%s), so its state comes from an earlier read that did not yet show every planned value.", email, reason))
-			*model = *last
-			return
+		case user == nil:
+			if !canRetry {
+				diags.AddError("User not found after write", fmt.Sprintf("User %q was not found in org %q after being written.", email, org))
+				return
+			}
+		default:
+			got := planned
+			r.applyUserToModel(user, &got)
+			mismatches := userPlanMismatches(planned, got)
+			if len(mismatches) == 0 {
+				*model = got
+				return
+			}
+			if !canRetry {
+				diags.AddError("User does not show the values written",
+					fmt.Sprintf("OpenObserve accepted the change to user %q in org %q, but %s later still reported %s. "+
+						"A node may not have caught up yet, in which case running apply again finishes the change. "+
+						"If it keeps happening, the server is storing a different value than the one configured.",
+						email, org, userReadBackTimeout, strings.Join(mismatches, ", ")))
+				return
+			}
 		}
-		if err != nil {
-			diags.AddError("Error reading user after write", err.Error())
-			return
-		}
-		if user == nil {
-			diags.AddError("User not found after write", fmt.Sprintf("User %q was not found in org %q after being written.", email, org))
-			return
-		}
-
-		got := planned
-		r.applyUserToModel(user, &got)
-		if userMatchesPlan(planned, got) || !time.Now().Add(interval).Before(deadline) {
-			*model = got
-			return
-		}
-		last = &got
 
 		select {
 		case <-ctx.Done():
@@ -415,23 +417,27 @@ var (
 	userReadBackInterval = 250 * time.Millisecond
 )
 
-// userMatchesPlan reports whether every profile value set in the plan came
-// back unchanged, which Terraform requires of the applied state. Values left
-// unset in the configuration are whatever the server reports.
-func userMatchesPlan(planned, got UserResourceModel) bool {
-	for _, pair := range [][2]types.String{
-		{planned.Role, got.Role},
-		{planned.FirstName, got.FirstName},
-		{planned.LastName, got.LastName},
+// userPlanMismatches describes every profile value set in the plan that came
+// back different, which Terraform would reject in the applied state. Values
+// left unset in the configuration are whatever the server reports. is_external
+// is left out on purpose: an update never sends it, so waiting for it could
+// only add delay.
+func userPlanMismatches(planned, got UserResourceModel) []string {
+	var out []string
+	for _, f := range []struct {
+		name         string
+		planned, got types.String
+	}{
+		{"role", planned.Role, got.Role},
+		{"first_name", planned.FirstName, got.FirstName},
+		{"last_name", planned.LastName, got.LastName},
 	} {
-		if pair[0].IsNull() || pair[0].IsUnknown() {
+		if f.planned.IsNull() || f.planned.IsUnknown() || f.planned.Equal(f.got) {
 			continue
 		}
-		if !pair[0].Equal(pair[1]) {
-			return false
-		}
+		out = append(out, fmt.Sprintf("%s %q instead of %q", f.name, f.got.ValueString(), f.planned.ValueString()))
 	}
-	return true
+	return out
 }
 
 func userResourceID(orgID, email string) string {
