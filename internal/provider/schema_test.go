@@ -132,6 +132,7 @@ func TestExpectedResourcesAreRegistered(t *testing.T) {
 		"openobserve_dashboard",
 		"openobserve_folder",
 		"openobserve_group",
+		"openobserve_oncall_escalation_policy",
 		"openobserve_organization",
 		"openobserve_role",
 		"openobserve_service_account",

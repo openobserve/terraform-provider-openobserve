@@ -122,6 +122,7 @@ func (p *OpenObserveProvider) Resources(_ context.Context) []func() resource.Res
 		NewSloResource,
 		NewAnomalyAlertResource,
 		NewDowntimeResource,
+		NewOncallEscalationPolicyResource,
 		NewFunctionResource,
 		NewPipelineDestinationResource,
 		NewPipelineResource,
