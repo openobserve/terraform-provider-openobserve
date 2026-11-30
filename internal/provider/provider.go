@@ -126,6 +126,7 @@ func (p *OpenObserveProvider) Resources(_ context.Context) []func() resource.Res
 		NewFleetConfigResource,
 		NewFleetTokenResource,
 		NewFleetSettingsResource,
+		NewOncallScheduleResource,
 		NewFunctionResource,
 		NewPipelineDestinationResource,
 		NewPipelineResource,
@@ -184,6 +185,7 @@ func (p *OpenObserveProvider) DataSources(_ context.Context) []func() datasource
 		NewRumTokenDataSource,
 		NewOncallTeamDataSource,
 		NewOncallTeamsDataSource,
+		NewOncallSchedulePresetsDataSource,
 	}
 }
 
