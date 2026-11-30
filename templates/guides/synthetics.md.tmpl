@@ -81,10 +81,18 @@ types share almost nothing. Encode it rather than writing a string:
 
 ```hcl
 config = jsonencode({
-  method       = "GET"
-  expect_status = 200
+  method = "GET"
+  assertions = [
+    { field = "status_code", operator = "eq", value = 200 },
+  ]
 })
 ```
+
+An HTTP check asserts through `assertions`: `field` is `status_code`, `body`
+or `response_time_ms`, and `operator` is `eq`, `ne`, `lt`, `gt`, `contains` or
+`not_contains`. Keys the server does not know in an HTTP `config` are dropped
+without an error, so a misspelled setting such as `expect_status` leaves the
+check asserting nothing.
 
 The provider compares `config` as JSON, not as text, so the server reordering
 keys or filling in its own defaults does not show up as drift.

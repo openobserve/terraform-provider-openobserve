@@ -74,9 +74,11 @@ resource "openobserve_synthetic" "api_up" {
   # nothing. The provider compares this as JSON, so server-side key reordering
   # and defaults do not read as drift.
   config = jsonencode({
-    method        = "GET"
-    expect_status = 200
-    timeout_ms    = 10000
+    method     = "GET"
+    timeout_ms = 10000
+    assertions = [
+      { field = "status_code", operator = "eq", value = 200 },
+    ]
   })
 
   retries = 2
