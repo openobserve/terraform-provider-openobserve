@@ -23,7 +23,7 @@ the named section; new sections go after "Composite alerts". -->
 
 | Message | Cause | Fix |
 |---|---|---|
-| `must be a whole multiple of histogram_interval` | `schedule_interval` not a multiple of `histogram_interval` | For example `histogram_interval = "5m"`, `schedule_interval = "15m"` |
+| `must not be shorter than histogram_interval` / `must be a whole multiple of histogram_interval` | `schedule_interval` shorter than, or not a multiple of, `histogram_interval` | For example `histogram_interval = "5m"`, `schedule_interval = "15m"` |
 | `must be at least 60 seconds` | `schedule_interval` under a minute | Raise it |
 | `detection_window_seconds must be at least schedule_interval plus histogram_interval` | Look-back too short, so buckets between runs would never be scored | Raise `detection_window_seconds` |
 | `must span at most 24h` | `alert_window_buckets` x `histogram_interval` over a day | Fewer buckets or a shorter interval |
@@ -67,7 +67,7 @@ the named section; new sections go after "Composite alerts". -->
 | `... does not apply to a real-time alert` | `notify_on_recovery`, `keep_firing_for`, `suppress_repeats` or `recovery_destinations` with `is_real_time = true` |
 | `Recovery notifications are on for this alert` (apply) | Making an alert real-time while the server has recovery on and the attribute is unset. Write `notify_on_recovery = false` |
 | `Invalid runbook_url` | Not an `http(s)://` URL with a host, has whitespace, or over 2048 characters. `""` clears it |
-| `The server did not keep this setting` | The server is older than the setting (v1.1.0, or v1.2.0-rc1 for `suppress_repeats` and `promql_rule_mode`). A warning on create, an error on update |
+| `The server did not keep this setting` | The server is older than an alert setting (`recovery_destinations`, `keep_firing_for`, `runbook_url`, `oncall_team`: v1.1.0; `suppress_repeats`, `promql_rule_mode`: v1.2.0-rc1). A warning on create, an error on update |
 | `Alert folder not found` (warning) | The alert is in no folder the credentials can list; `folder_id` keeps its last value |
 | `histogram_interval is off the bucket grid` | An anomaly interval that does not divide 2001-01-01T00:00:00Z, such as `7m` or `5h` |
 | `Recover percent above fire percent` | `alert_window_recover_pct` greater than `alert_window_fire_pct` |

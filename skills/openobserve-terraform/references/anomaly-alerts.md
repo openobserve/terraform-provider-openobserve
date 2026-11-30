@@ -80,7 +80,7 @@ Intervals are a whole number and a unit: `30s`, `5m`, `1h`, `1d`.
 |---|---|---|
 | `histogram_interval` divides the bucketing origin, 2001-01-01T00:00:00Z (978307200 s). `30s`, `1m`, `5m`, `10m`, `15m`, `30m`, `90m`, `1h`, `2h`, `3h`, `4h`, `6h`, `12h`, `1d` qualify; `7m`, `11m`, `5h`, `7h`, `10h`, `2d` do not | `plan` | `histogram_interval is off the bucket grid` |
 | `schedule_interval` at least 60 seconds | server | `must be at least 60 seconds` |
-| `schedule_interval` not shorter than, and a whole multiple of, `histogram_interval` | server | `must be a whole multiple of histogram_interval` |
+| `schedule_interval` not shorter than, and a whole multiple of, `histogram_interval` | server | `must not be shorter than histogram_interval`, then `must be a whole multiple of histogram_interval` |
 | `detection_window_seconds` at least `schedule_interval` plus `histogram_interval` | server | `detection_window_seconds must be at least schedule_interval plus histogram_interval` |
 | `alert_window_buckets` x `histogram_interval` at most 24 hours | server | `must span at most 24h` |
 
@@ -152,9 +152,10 @@ still above the level that fires it.
 - **`stream_name` and `stream_type` force replacement.** `stream_type`
   defaults to `logs`.
 - **`folder_id` moves the alert in place**, through the same call the UI uses.
-  On OpenObserve up to at least v1.2.0-rc1 that call does not move the RBAC
-  ownership record, so with RBAC enabled, folder permissions may still follow
-  the old folder. Recreate the alert if that matters.
+  On v1.2.0 that call also repoints the alert's OpenFGA folder relation. The
+  provider's own documentation warns that up to v1.2.0-rc1 it did not, so with
+  RBAC on an older server, folder permissions may still follow the old folder;
+  recreate the alert there if that matters.
 - **Tags must be lowercase and trimmed, and not empty** (`Tags must be
   lowercase and trimmed`, `Empty tag`). The server stores them that way, so
   anything else would read back changed.

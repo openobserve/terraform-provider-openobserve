@@ -670,9 +670,10 @@ each series waits out its own period. Writing it explicitly is what keeps the
 apply from failing as an inconsistent result. An `= 0` trigger is rewritten by
 the server to `>= 1`, which is why it is refused rather than accepted.
 
-The checks run on the **planned** values, so they also fire when rule mode was
-switched on in the UI and the attribute is unset (the message then starts
-`This alert has promql_rule_mode switched on in OpenObserve`). Unset, the
+The conflict and trigger checks (every row from `Not accepted in rule mode`
+down) run on the **planned** values, so they also fire when rule mode was
+switched on in the UI and the attribute is unset; the message then says rule
+mode is switched on in OpenObserve and the server's value is kept. Unset, the
 attribute keeps the server's value as long as the alert stays PromQL, and is
 dropped when it stops being one. The server's own messages, for a raw API
 call, are `PromQL rule mode requires a PromQL query`, `rule mode requires
@@ -771,7 +772,9 @@ is refused by the server too.
 ### Older servers drop these silently
 
 A server older than a setting accepts the request and ignores the field.
-Rather than `Provider produced inconsistent result after apply`, the provider
+For `recovery_destinations`, `keep_firing_for`, `suppress_repeats`,
+`runbook_url`, `oncall_team` and `promql_rule_mode` (not `notify_on_recovery`),
+rather than `Provider produced inconsistent result after apply`, the provider
 reports `The server did not keep this setting`, naming the version it needs
 (`v1.1.0`, or `v1.2.0-rc1` for `suppress_repeats` and `promql_rule_mode`):
 a **warning** on create, so the alert is not tainted and recreated, and an
@@ -872,9 +875,9 @@ names, which the server silently rewrites instead.
 | `enabled` | Disabled alerts stay configured but never evaluate |
 | `destinations` | Optional and Computed. Unset keeps the server's list across updates, so destinations added in the UI survive; set, it is managed |
 
-OpenObserve v1.2.0 also has an incident title template on alerts. The provider
-has no attribute for it yet, and sends back whatever the server holds on every
-update.
+Later OpenObserve releases (after v1.2.0) add an incident title template to
+alerts. The provider has no attribute for it yet; it sends back whatever the
+server holds on every update, so a template set in the UI survives.
 
 > **Every alert needs a destination or a workflow:**
 >
