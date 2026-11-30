@@ -271,6 +271,9 @@ func TestSavedViewDataToModel(t *testing.T) {
 	if got := savedViewDataToModel(types.StringValue(`"x"`), []byte(`"y"`), &diags); got.ValueString() != `"y"` {
 		t.Errorf("drift hidden: %v", got)
 	}
+	if got := savedViewDataToModel(types.StringNull(), []byte(`{"id":9007199254740993}`), &diags); got.ValueString() != `{"id":9007199254740993}` {
+		t.Errorf("large integer changed: %v", got)
+	}
 	if diags.HasError() {
 		t.Errorf("diags: %v", diags)
 	}

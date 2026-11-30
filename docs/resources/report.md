@@ -164,7 +164,7 @@ Optional:
 Optional:
 
 - `align_time` (Boolean) Round each next run down to a whole multiple of the interval in `timezone`, so runs fall on hour, day or week boundaries. Ignored for `cron`. Defaults to `true`, the server's default.
-- `cron` (String) For `type = "cron"` only, and required there: a cron expression with a seconds field, such as `0 0 9 * * MON` (09:00 every Monday), read in `timezone`. In a numeric day of week 1 is Sunday, so prefer the names `SUN` to `SAT`. The seconds field must not start with `*`, which the server replaces with the current second.
+- `cron` (String) For `type = "cron"` only, and required there: a cron expression with a seconds field, such as `0 0 9 * * MON` (09:00 every Monday), or `@hourly`, `@daily`, `@weekly`, `@monthly` or `@yearly`, read in `timezone`. In a numeric day of week 1 is Sunday, so prefer the names `SUN` to `SAT`. The seconds field must not start with `*`, which the server replaces with the current second.
 - `interval` (Number) Run every `interval` hours, days, weeks or months. Defaults to 1. The server stores 0 for `once` and `cron`, where it must not be set.
 - `type` (String) `once`, `hours`, `days`, `weeks`, `months` (counted as 30 days) or `cron`. Required.
 
@@ -182,4 +182,8 @@ terraform import openobserve_report.weekly_checkout default/3Mpd1xW9rPHm0RuCIQQi
 # `start` is read back in UTC, such as "2027-01-04T08:00:00Z". A configuration
 # that writes the same instant with an offset plans an update that changes
 # nothing on the server but reschedules the report.
+#
+# Dashboards are read back in the order the server returns them, normally the
+# order they were saved in. Write the `dashboard` blocks in that order too:
+# a different order plans an update, and every update reschedules the report.
 ```

@@ -25,6 +25,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 )
 
 var (
@@ -46,6 +47,12 @@ var (
 	reportFrequencyTypes = []string{"once", "hours", "days", "weeks", "months", "cron"}
 	reportEmailRE        = regexp.MustCompile(`^[^@\s]+@[^@\s]+$`)
 
+	reportFrequencyAttrTy = map[string]attr.Type{
+		"type":       types.StringType,
+		"interval":   types.Int64Type,
+		"cron":       types.StringType,
+		"align_time": types.BoolType,
+	}
 	reportVariableAttrTy = map[string]attr.Type{
 		"key":   types.StringType,
 		"value": types.StringType,
@@ -78,23 +85,23 @@ type ReportResource struct {
 
 // ReportResourceModel holds the Terraform state for a report.
 type ReportResourceModel struct {
-	ID             types.String          `tfsdk:"id"`
-	ReportID       types.String          `tfsdk:"report_id"`
-	OrgID          types.String          `tfsdk:"org_id"`
-	FolderID       types.String          `tfsdk:"folder_id"`
-	Name           types.String          `tfsdk:"name"`
-	Title          types.String          `tfsdk:"title"`
-	Description    types.String          `tfsdk:"description"`
-	Message        types.String          `tfsdk:"message"`
-	Enabled        types.Bool            `tfsdk:"enabled"`
-	ImagePreview   types.Bool            `tfsdk:"image_preview"`
-	Start          types.String          `tfsdk:"start"`
-	Timezone       types.String          `tfsdk:"timezone"`
-	TimezoneOffset types.Int64           `tfsdk:"timezone_offset"`
-	Emails         types.Set             `tfsdk:"emails"`
-	Owner          types.String          `tfsdk:"owner"`
-	Frequency      *ReportFrequencyModel `tfsdk:"frequency"`
-	Dashboards     types.List            `tfsdk:"dashboard"`
+	ID             types.String `tfsdk:"id"`
+	ReportID       types.String `tfsdk:"report_id"`
+	OrgID          types.String `tfsdk:"org_id"`
+	FolderID       types.String `tfsdk:"folder_id"`
+	Name           types.String `tfsdk:"name"`
+	Title          types.String `tfsdk:"title"`
+	Description    types.String `tfsdk:"description"`
+	Message        types.String `tfsdk:"message"`
+	Enabled        types.Bool   `tfsdk:"enabled"`
+	ImagePreview   types.Bool   `tfsdk:"image_preview"`
+	Start          types.String `tfsdk:"start"`
+	Timezone       types.String `tfsdk:"timezone"`
+	TimezoneOffset types.Int64  `tfsdk:"timezone_offset"`
+	Emails         types.Set    `tfsdk:"emails"`
+	Owner          types.String `tfsdk:"owner"`
+	Frequency      types.Object `tfsdk:"frequency"`
+	Dashboards     types.List   `tfsdk:"dashboard"`
 }
 
 // ReportFrequencyModel is the frequency block.
@@ -274,7 +281,8 @@ func (r *ReportResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 					"cron": schema.StringAttribute{
 						Optional: true,
 						Description: "For `type = \"cron\"` only, and required there: a cron expression with a " +
-							"seconds field, such as `0 0 9 * * MON` (09:00 every Monday), read in `timezone`. In a " +
+							"seconds field, such as `0 0 9 * * MON` (09:00 every Monday), or `@hourly`, `@daily`, " +
+							"`@weekly`, `@monthly` or `@yearly`, read in `timezone`. In a " +
 							"numeric day of week 1 is Sunday, so prefer the names `SUN` to `SAT`. The " +
 							"seconds field must not start with `*`, which the server replaces with the current " +
 							"second.",
@@ -405,7 +413,10 @@ func (r *ReportResource) ValidateConfig(ctx context.Context, req resource.Valida
 }
 
 func validateReportConfig(ctx context.Context, config *ReportResourceModel, diags *diag.Diagnostics) {
-	validateReportFrequency(config.Frequency, diags)
+	// A dynamic frequency block over an unresolved value is unknown as a whole.
+	if !config.Frequency.IsUnknown() {
+		validateReportFrequency(reportFrequency(ctx, config.Frequency, diags), diags)
+	}
 
 	if config.Dashboards.IsUnknown() {
 		return
@@ -506,6 +517,14 @@ func checkReportCron(cron string) error {
 	if cron != strings.TrimSpace(cron) {
 		return fmt.Errorf("%q has leading or trailing whitespace, which the server trims; remove it", cron)
 	}
+	if strings.HasPrefix(cron, "@") {
+		switch cron {
+		case "@yearly", "@monthly", "@weekly", "@daily", "@hourly":
+			return nil
+		}
+		return fmt.Errorf("%q is not a shorthand the server knows: use @yearly, @monthly, @weekly, @daily or "+
+			"@hourly, or six fields such as `0 0 9 * * MON`", cron)
+	}
 	fields := strings.Fields(cron)
 	if len(fields) != 6 && len(fields) != 7 {
 		return fmt.Errorf("%q has %d fields. The server needs six or seven: seconds, minutes, hours, day of "+
@@ -540,7 +559,7 @@ func (r *ReportResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 		return
 	}
 
-	if f, c := plan.Frequency, config.Frequency; f != nil && c != nil && c.Interval.IsNull() && knownAndSet(f.Type) {
+	if f, c := reportFrequency(ctx, plan.Frequency, &resp.Diagnostics), reportFrequency(ctx, config.Frequency, &resp.Diagnostics); f != nil && c != nil && c.Interval.IsNull() && knownAndSet(f.Type) {
 		interval := int64(1)
 		if t := f.Type.ValueString(); t == "once" || t == "cron" {
 			interval = 0
@@ -568,7 +587,7 @@ func (r *ReportResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 	// The server sets the next run to `start` on every save, for every
 	// frequency but cron.
 	changed := req.State.Raw.IsNull() || !resp.Plan.Raw.Equal(req.State.Raw)
-	if f := plan.Frequency; changed && f != nil && knownAndSet(f.Type) && f.Type.ValueString() != "cron" &&
+	if f := reportFrequency(ctx, plan.Frequency, &resp.Diagnostics); changed && f != nil && knownAndSet(f.Type) && f.Type.ValueString() != "cron" &&
 		knownAndSet(plan.Enabled) && plan.Enabled.ValueBool() {
 		if start, ok := parseRFC3339(plan.Start); ok && start.Before(time.Now()) {
 			action := "is updated"
@@ -636,8 +655,9 @@ func keepCreatedReport(ctx context.Context, plan *ReportResourceModel, resp *res
 	if plan.Owner.IsUnknown() {
 		plan.Owner = types.StringNull()
 	}
-	if plan.Frequency != nil && plan.Frequency.Interval.IsUnknown() {
-		plan.Frequency.Interval = types.Int64Null()
+	if f := reportFrequency(ctx, plan.Frequency, &resp.Diagnostics); f != nil && f.Interval.IsUnknown() {
+		f.Interval = types.Int64Null()
+		plan.Frequency = reportFrequencyObject(*f, &resp.Diagnostics)
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 }
@@ -842,7 +862,7 @@ func reportFromModel(ctx context.Context, org string, m *ReportResourceModel, di
 	if start, ok := parseRFC3339(m.Start); ok {
 		body.Start = start.UnixMicro()
 	}
-	if f := m.Frequency; f != nil {
+	if f := reportFrequency(ctx, m.Frequency, diags); f != nil {
 		body.Frequency = ReportFrequencyAPI{
 			Type:      f.Type.ValueString(),
 			Interval:  f.Interval.ValueInt64(),
@@ -902,6 +922,26 @@ func reportFromModel(ctx context.Context, org string, m *ReportResourceModel, di
 	return body
 }
 
+// reportFrequency decodes the frequency block, or returns nil when it is
+// absent or not known yet.
+func reportFrequency(ctx context.Context, obj types.Object, diags *diag.Diagnostics) *ReportFrequencyModel {
+	if obj.IsNull() || obj.IsUnknown() {
+		return nil
+	}
+	var f ReportFrequencyModel
+	diags.Append(obj.As(ctx, &f, basetypes.ObjectAsOptions{})...)
+	return &f
+}
+
+func reportFrequencyObject(f ReportFrequencyModel, diags *diag.Diagnostics) types.Object {
+	return objectValue(reportFrequencyAttrTy, map[string]attr.Value{
+		"type":       f.Type,
+		"interval":   f.Interval,
+		"cron":       f.Cron,
+		"align_time": f.AlignTime,
+	}, diags)
+}
+
 func applyReportToModel(ctx context.Context, rep *ReportAPI, m *ReportResourceModel, diags *diag.Diagnostics) {
 	m.Name = types.StringValue(rep.Name)
 	m.Title = types.StringValue(rep.Title)
@@ -928,12 +968,12 @@ func applyReportToModel(ctx context.Context, rep *ReportAPI, m *ReportResourceMo
 		m.Emails = setFromStrings(ctx, emails, diags)
 	}
 
-	m.Frequency = &ReportFrequencyModel{
+	m.Frequency = reportFrequencyObject(ReportFrequencyModel{
 		Type:      types.StringValue(rep.Frequency.Type),
 		Interval:  types.Int64Value(rep.Frequency.Interval),
 		Cron:      stringOrNull(rep.Frequency.Cron),
 		AlignTime: types.BoolValue(rep.Frequency.AlignTime),
-	}
+	}, diags)
 
 	var prior []ReportDashboardModel
 	if knownAndSet(m.Dashboards) {

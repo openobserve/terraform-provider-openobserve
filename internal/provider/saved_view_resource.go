@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -284,19 +285,23 @@ func applySavedViewToModel(view *SavedViewAPI, m *SavedViewResourceModel, diags 
 
 // savedViewDataToModel keeps the prior document when the server's is the
 // same JSON, so formatting and key order are not drift. Otherwise it returns
-// the server's document in the form jsonencode() writes: compact, keys sorted.
+// the server's document in the form jsonencode() writes, compact with keys
+// sorted, and its numbers as the server wrote them.
 func savedViewDataToModel(prior types.String, raw json.RawMessage, diags *diag.Diagnostics) types.String {
 	if len(strings.TrimSpace(string(raw))) == 0 {
 		raw = json.RawMessage("null")
 	}
-	server, err := normalizeJSON(raw)
+	server, err := normalizeSavedViewJSON(raw)
 	if err != nil {
 		diags.AddError("Invalid JSON returned by OpenObserve",
 			fmt.Sprintf("The saved view's data is not valid JSON: %v", err))
 		return prior
 	}
+	// Compared as values, so 1.0 and 1 are the same number.
 	if knownAndSet(prior) {
-		if mine, err := normalizeJSON([]byte(prior.ValueString())); err == nil && mine == server {
+		mine, err1 := normalizeJSON([]byte(prior.ValueString()))
+		theirs, err2 := normalizeJSON(raw)
+		if err1 == nil && err2 == nil && mine == theirs {
 			return prior
 		}
 	}
@@ -323,4 +328,24 @@ func (savedViewJSONValidator) ValidateString(_ context.Context, req validator.St
 			"`data` must be a JSON document. Build it with `jsonencode()`, or copy it from the state of an "+
 				"imported view.")
 	}
+}
+
+// normalizeSavedViewJSON re-marshals a document compactly with sorted keys,
+// keeping numbers as written: a float64 round trip would change integers
+// above 2^53, and the text is what an import puts in state.
+func normalizeSavedViewJSON(raw []byte) (string, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return "", err
+	}
+	if dec.More() {
+		return "", fmt.Errorf("trailing data after the JSON document")
+	}
+	out, err := json.Marshal(v)
+	if err != nil {
+		return "", err
+	}
+	return string(out), nil
 }

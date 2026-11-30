@@ -217,12 +217,12 @@ func weeklyReport() ReportResourceModel {
 		TimezoneOffset: types.Int64Value(0),
 		Emails:         stringSetOf("b@example.com", "a@example.com"),
 		Owner:          types.StringUnknown(),
-		Frequency: &ReportFrequencyModel{
+		Frequency: testFreq(ReportFrequencyModel{
 			Type:      types.StringValue("weeks"),
 			Interval:  types.Int64Value(1),
 			Cron:      types.StringNull(),
 			AlignTime: types.BoolValue(true),
-		},
+		}),
 		Dashboards: types.ListValueMust(reportDashboardObjType, []attr.Value{
 			reportDashboard("d1", "1w", "", "", reportVariable("service", "checkout")),
 			reportDashboard("d2", "", "2026-11-01T00:00:00+05:30", "2026-11-02T00:00:00Z"),
@@ -337,16 +337,16 @@ func TestReportFrequencyNormalization(t *testing.T) {
 	_, client := newFakeReports(t)
 	r := &ReportResource{client: client}
 	plan := weeklyReport()
-	plan.Frequency = &ReportFrequencyModel{
+	plan.Frequency = testFreq(ReportFrequencyModel{
 		Type: types.StringValue("cron"), Interval: types.Int64Value(0),
 		Cron: types.StringValue("0 0 9 * * 1"), AlignTime: types.BoolValue(true),
-	}
+	})
 	got, diags := createReport(t, r, plan)
 	if diags.HasError() {
 		t.Fatalf("create: %v", diags)
 	}
-	if got.Frequency.Interval.ValueInt64() != 0 || got.Frequency.Cron.ValueString() != "0 0 9 * * 1" {
-		t.Errorf("cron frequency: %+v", got.Frequency)
+	if f := freqOf(got); f.Interval.ValueInt64() != 0 || f.Cron.ValueString() != "0 0 9 * * 1" {
+		t.Errorf("cron frequency: %+v", f)
 	}
 }
 
@@ -498,8 +498,7 @@ func TestReportModifyPlan(t *testing.T) {
 			build := func(interval types.Int64, period types.String) ReportResourceModel {
 				m := weeklyReport()
 				m.Start = types.StringValue("2099-01-01T00:00:00Z")
-				m.Frequency.Type = types.StringValue(tc.freqType)
-				m.Frequency.Interval = interval
+				editFreq(&m, func(f *ReportFrequencyModel) { f.Type, f.Interval = types.StringValue(tc.freqType), interval })
 				attrs := reportDashboard("d1", "", tc.from, tc.to).(types.Object).Attributes()
 				attrs["period"] = period
 				m.Dashboards = types.ListValueMust(reportDashboardObjType,
@@ -524,8 +523,8 @@ func TestReportModifyPlan(t *testing.T) {
 			resp.Plan.Get(context.Background(), &got)
 			var dashboards []ReportDashboardModel
 			got.Dashboards.ElementsAs(context.Background(), &dashboards, false)
-			if got.Frequency.Interval.ValueInt64() != tc.wantInterval || !dashboards[0].Period.Equal(tc.wantPeriod) {
-				t.Errorf("interval %v period %v", got.Frequency.Interval, dashboards[0].Period)
+			if freqOf(got).Interval.ValueInt64() != tc.wantInterval || !dashboards[0].Period.Equal(tc.wantPeriod) {
+				t.Errorf("interval %v period %v", freqOf(got).Interval, dashboards[0].Period)
 			}
 			if resp.Diagnostics.WarningsCount() != 0 {
 				t.Errorf("unexpected warning: %v", resp.Diagnostics)
@@ -552,7 +551,7 @@ func TestReportModifyPlanWarnsOfPastStart(t *testing.T) {
 			plan := weeklyReport()
 			plan.Start = types.StringValue("2020-01-01T00:00:00Z")
 			plan.Enabled = types.BoolValue(tc.enabled)
-			plan.Frequency.Type = types.StringValue(tc.freqType)
+			editFreq(&plan, func(f *ReportFrequencyModel) { f.Type = types.StringValue(tc.freqType) })
 			p := tfValue(t, r, plan)
 			req := resource.ModifyPlanRequest{Plan: tfsdk.Plan(p), Config: tfsdk.Config(p), State: tfsdk.State{Schema: p.Schema,
 				Raw: tftypes.NewValue(p.Schema.Type().TerraformType(context.Background()), nil)}}
@@ -591,19 +590,26 @@ func TestReportValidateConfig(t *testing.T) {
 		mod  func(*ReportResourceModel)
 		want string
 	}{
-		"valid":        {func(*ReportResourceModel) {}, ""},
-		"no frequency": {func(m *ReportResourceModel) { m.Frequency = nil }, "Missing frequency"},
-		"no type":      {func(m *ReportResourceModel) { m.Frequency.Type = types.StringNull() }, "Missing frequency type"},
-		"cron missing": {func(m *ReportResourceModel) { m.Frequency.Type = types.StringValue("cron") }, "Missing cron"},
+		"valid":             {func(*ReportResourceModel) {}, ""},
+		"no frequency":      {func(m *ReportResourceModel) { m.Frequency = types.ObjectNull(reportFrequencyAttrTy) }, "Missing frequency"},
+		"unknown frequency": {func(m *ReportResourceModel) { m.Frequency = types.ObjectUnknown(reportFrequencyAttrTy) }, ""},
+		"no type": {func(m *ReportResourceModel) {
+			editFreq(m, func(f *ReportFrequencyModel) { f.Type = types.StringNull() })
+		}, "Missing frequency type"},
+		"cron missing": {func(m *ReportResourceModel) {
+			editFreq(m, func(f *ReportFrequencyModel) { f.Type = types.StringValue("cron") })
+		}, "Missing cron"},
 		"cron five fields": {func(m *ReportResourceModel) {
-			m.Frequency.Type, m.Frequency.Cron = types.StringValue("cron"), types.StringValue("0 9 * * 1")
+			editFreqCron(m, "0 9 * * 1")
 		}, "Invalid cron"},
 		"cron star second": {func(m *ReportResourceModel) {
-			m.Frequency.Type, m.Frequency.Cron = types.StringValue("cron"), types.StringValue("*/5 0 9 * * 1")
+			editFreqCron(m, "*/5 0 9 * * 1")
 		}, "Invalid cron"},
-		"cron on weeks": {func(m *ReportResourceModel) { m.Frequency.Cron = types.StringValue("0 0 9 * * 1") }, "cron applies"},
+		"cron on weeks": {func(m *ReportResourceModel) {
+			editFreq(m, func(f *ReportFrequencyModel) { f.Cron = types.StringValue("0 0 9 * * 1") })
+		}, "cron applies"},
 		"interval on once": {func(m *ReportResourceModel) {
-			m.Frequency.Type, m.Frequency.Interval = types.StringValue("once"), types.Int64Value(2)
+			editFreq(m, func(f *ReportFrequencyModel) { f.Type, f.Interval = types.StringValue("once"), types.Int64Value(2) })
 		}, "interval does not apply"},
 		"no dashboards": {func(m *ReportResourceModel) {
 			m.Dashboards = types.ListValueMust(reportDashboardObjType, []attr.Value{})
@@ -643,7 +649,7 @@ func TestReportValidateConfig(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			m := weeklyReport()
-			m.Frequency.Interval = types.Int64Null()
+			editFreq(&m, func(f *ReportFrequencyModel) { f.Interval = types.Int64Null() })
 			m.Dashboards = dash(nil)
 			tc.mod(&m)
 			var diags diag.Diagnostics
@@ -713,6 +719,9 @@ func TestCheckReportCron(t *testing.T) {
 		"* 0 9 * * 1":      false,
 		"*/10 * * * * *":   false,
 		" 0 0 9 * * 1":     false,
+		"@weekly":          true,
+		"@daily":           true,
+		"@dailyish":        false,
 	} {
 		if err := checkReportCron(cron); (err == nil) != ok {
 			t.Errorf("%q: err %v, want ok %v", cron, err, ok)
@@ -747,4 +756,29 @@ func TestReportReadDeduplicatesEmails(t *testing.T) {
 	if diags.HasError() || len(m.Emails.Elements()) != 1 {
 		t.Errorf("emails %v, diags %v", m.Emails, diags)
 	}
+}
+
+func testFreq(f ReportFrequencyModel) types.Object {
+	return types.ObjectValueMust(reportFrequencyAttrTy, map[string]attr.Value{
+		"type": f.Type, "interval": f.Interval, "cron": f.Cron, "align_time": f.AlignTime,
+	})
+}
+
+func freqOf(m ReportResourceModel) ReportFrequencyModel {
+	var diags diag.Diagnostics
+	f := reportFrequency(context.Background(), m.Frequency, &diags)
+	if f == nil || diags.HasError() {
+		panic(fmt.Sprintf("no frequency: %v", diags))
+	}
+	return *f
+}
+
+func editFreq(m *ReportResourceModel, edit func(*ReportFrequencyModel)) {
+	f := freqOf(*m)
+	edit(&f)
+	m.Frequency = testFreq(f)
+}
+
+func editFreqCron(m *ReportResourceModel, cron string) {
+	editFreq(m, func(f *ReportFrequencyModel) { f.Type, f.Cron = types.StringValue("cron"), types.StringValue(cron) })
 }
