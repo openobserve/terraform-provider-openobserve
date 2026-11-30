@@ -122,11 +122,33 @@ func (p *OpenObserveProvider) Resources(_ context.Context) []func() resource.Res
 		NewSloResource,
 		NewAnomalyAlertResource,
 		NewDowntimeResource,
+		NewFleetResource,
+		NewFleetConfigResource,
+		NewFleetTokenResource,
+		NewFleetSettingsResource,
+		NewOncallScheduleResource,
+		NewOncallEscalationPolicyResource,
 		NewFunctionResource,
 		NewPipelineDestinationResource,
 		NewPipelineResource,
 		NewIngestionTokenResource,
 		NewSyntheticResource,
+		NewOncallTeamResource,
+		NewOncallTeamMemberResource,
+		NewOncallRoutingConfigResource,
+		NewOncallOwnershipRuleResource,
+		NewOncallTeamChannelResource,
+		NewStatusPageResource,
+		NewStatusPageDomainResource,
+		NewRegexPatternResource,
+		NewStreamPatternAssociationResource,
+		NewCipherKeyResource,
+		NewReportResource,
+		NewSavedViewResource,
+		NewIncidentIntegrationResource,
+		NewAlertCalibrationConfigResource,
+		NewPasswordPolicyResource,
+		NewOrgSettingsResource,
 	}
 }
 
@@ -166,6 +188,9 @@ func (p *OpenObserveProvider) DataSources(_ context.Context) []func() datasource
 		NewSyntheticLocationsDataSource,
 		NewIngestionTokensDataSource,
 		NewRumTokenDataSource,
+		NewOncallTeamDataSource,
+		NewOncallTeamsDataSource,
+		NewOncallSchedulePresetsDataSource,
 	}
 }
 

@@ -7,6 +7,135 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-11-30
+
+The biggest release yet: 22 new resources and 3 new data sources. On-call
+moves into Terraform, with teams, rotas, escalation policies and routing next
+to the alerts that page them. Status pages, scheduled reports, sensitive-data
+redaction, encryption keys, OpenTelemetry collector fleets and organization
+settings join them. Everything is additive: existing configurations plan
+exactly as before.
+
+### Added
+
+#### On-call
+
+Teams, who is on call when, who gets paged next, and how pages find the right
+team. See the new [On-call guide](https://registry.terraform.io/providers/openobserve/openobserve/latest/docs/guides/oncall)
+for a complete team in one page.
+
+- **`openobserve_oncall_team`** with the `openobserve_oncall_team` and
+  `openobserve_oncall_teams` data sources. Point an alert at a team with
+  `oncall_team = openobserve_oncall_team.x.id`.
+- **`openobserve_oncall_team_member`**, one per person. Emails match the
+  server case-insensitively, and the configured spelling is kept.
+- **`openobserve_oncall_schedule`**: rotations, shift rules and working-hours
+  restrictions, written as `shift_length = "168h"` and RFC 3339 anchors. The
+  schedule follows the team's timezone unless it sets its own. With the
+  `openobserve_oncall_schedule_presets` data source for the built-in presets.
+- **`openobserve_oncall_escalation_policy`**: per priority, the steps, how
+  long each waits, and whether it pages the on-call person of a rotation,
+  everyone in it, named members or the whole team, on email, SMS, voice,
+  webhook or Slack. Also the AI SRE agent's `l0` triage settings. Destroying
+  it puts the team back on the server's whole-team ladder.
+- **`openobserve_oncall_team_channel`**: the destinations a team's pages post
+  to. Destroying it falls back to the escalation policy's destinations.
+- **`openobserve_oncall_ownership_rule`**: a team's claim on a service or
+  other dimensions, for alerts that name no team.
+- **`openobserve_oncall_routing_config`**: the organization's default team.
+- **`openobserve_incident_integration`**: an endpoint that lets Grafana,
+  Alertmanager or any webhook sender open and join incidents. The token and
+  URL are sensitive, and changing `token_rotation_trigger` rotates the token.
+  Renaming onto a name another integration already uses is refused with a
+  clear message instead of a server error.
+
+#### Status pages
+
+- **`openobserve_status_page`**: a public page built from synthetic checks,
+  with `component` blocks, visibility (draft, public or password), display
+  options, failure and recovery thresholds, and branding. Exposes `slug` and
+  `public_url`. Settings removed from the configuration are cleared on the
+  server.
+- **`openobserve_status_page_domain`**: a custom domain for a status page,
+  with the DNS TXT record that proves ownership and its verification state.
+
+#### Reports and saved views
+
+- **`openobserve_report`**: scheduled dashboard reports by email as PDF, PNG
+  or CSV, or cache-only, in report folders. Relative or fixed time ranges,
+  dashboard variables, and interval or cron schedules. The plan warns when a
+  save would send the report at once because `start` is in the past.
+- **`openobserve_saved_view`**: saved views of the logs, traces and metrics
+  explorer pages, with `data` compared as JSON.
+
+#### Sensitive data and encryption
+
+- **`openobserve_regex_pattern`**: patterns for redacting sensitive data.
+- **`openobserve_stream_pattern_association`**: applies a pattern to one
+  field of a stream, to `Redact`, `Hash`, `DropField` or `Detect` it at
+  ingestion, at search, or both. Associations made elsewhere, including the
+  UI, are left alone. After a change, the provider waits for every node of a
+  cluster to report it.
+- **`openobserve_cipher_key`**: keys for the `encrypt` and `decrypt` SQL
+  functions, stored locally or in Akeyless. Secrets are sensitive and never
+  read back, so changes made outside Terraform are not detected. Changing the
+  key material in place does not re-encrypt anything, so data encrypted with
+  the old material can no longer be decrypted; renaming a key replaces it, and
+  queries that use the old name stop working.
+
+#### Fleet management for OpenTelemetry collectors
+
+- **`openobserve_fleet`**: a fleet with its heartbeat, retention and rollout
+  settings.
+- **`openobserve_fleet_config`**: a collector configuration. Each change to
+  its YAML publishes a new immutable version, and the server validates the
+  YAML at plan time.
+- **`openobserve_fleet_token`**: an enrollment token, revoked on destroy.
+- **`openobserve_fleet_settings`**: the organization's fleet defaults, target
+  collector version and restricted components. Destroying it leaves the
+  settings as they are, unless `reset_on_destroy = true`.
+
+#### Organization and security settings
+
+- **`openobserve_org_settings`**: trace and span field names, scrape interval,
+  query limits, ingestion and streaming toggles, theme colors and cross links.
+  Only the settings in the configuration are managed.
+- **`openobserve_password_policy`**: the instance-wide policy for native users:
+  complexity, rotation, reuse, lockout and cookie lifetime. The plan warns
+  when a change would make users reset their passwords. Destroying it leaves
+  the server's policy as it is, unless `reset_on_destroy = true`.
+- **`openobserve_alert_calibration_config`**: how often alert calibration
+  reviews an organization's alerts, and over how much history. Destroying it
+  leaves the configuration as it is, unless `reset_on_destroy = true`.
+
+#### Ready for the next OpenObserve release
+
+- **`tags` on an `alerts` target of `openobserve_downtime`**, to mute only
+  the alerts that carry every tag. This needs an OpenObserve release after
+  v1.2.0; v1.2.0 accepts tags on synthetics targets only.
+- Clear messages for two errors that later releases return: a composite alert
+  that names another composite as a child (`child_is_composite`), and an edit
+  to a downtime that has already started, which now explains how to replace
+  it.
+
+### Compatibility
+
+| Resources | Edition | Needs |
+|---|---|---|
+| Status pages | Open source and Enterprise | `ZO_SYNTHETICS_ENABLED=true`; custom domains, logo and favicon need Enterprise |
+| Reports, saved views, organization settings | Open source and Enterprise | Reports need a report server and report user, plus SMTP to email them |
+| On-call, alert calibration, fleet | Enterprise v1.2.0 or later | On by default |
+| Incident integrations | Enterprise v1.2.0 or later | `O2_INCIDENTS_ENABLED=true` |
+| Regex patterns, cipher keys, password policy | Enterprise v1.2.0 or later | Password policy is managed on the `_meta` organization |
+
+Against a server that lacks a feature, each resource returns a diagnostic that
+says what is missing instead of a bare HTTP error.
+
+### Upgrading
+
+No changes are needed. This release adds resources and data sources and does
+not change how existing ones plan or apply.
+
 ## [1.7.1] - 2026-11-30
 
 ### Fixed
@@ -858,7 +987,8 @@ a stream or dashboard onto the new schema without touching the server.
 - Comprehensive examples for all resources and data sources
 - Apache 2.0 license
 
-[Unreleased]: https://github.com/openobserve/terraform-provider-openobserve/compare/v1.7.1...HEAD
+[Unreleased]: https://github.com/openobserve/terraform-provider-openobserve/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.8.0
 [1.7.1]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.7.1
 [1.7.0]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.7.0
 [1.6.0]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.6.0

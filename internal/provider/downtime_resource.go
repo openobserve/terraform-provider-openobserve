@@ -238,7 +238,8 @@ func (r *DowntimeResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 						"tags": schema.SetAttribute{
 							Optional:    true,
 							ElementType: types.StringType,
-							Description: "Synthetics only: tags of the checks to cover, at most 16, in lowercase.",
+							Description: "Alerts and synthetics only: cover only the alerts or checks that carry every one of these tags, at most 16, in lowercase. " +
+								"Tags on an `alerts` target need an OpenObserve release after v1.2.0; v1.2.0 accepts them on `synthetics` only.",
 							Validators: []validator.Set{
 								setvalidator.SizeBetween(1, downtimeMaxTags),
 								setvalidator.ValueStringsAre(lowercaseTrimmedValidator{}),
@@ -445,9 +446,9 @@ func validateDowntimeTargets(targets []DowntimeTargetModel, diags *diag.Diagnost
 				fmt.Sprintf("The `%s` module has two target blocks. Use one target per module.", module))
 		}
 		seen[module] = true
-		if knownAndSet(t.Tags) && module != "synthetics" {
-			diags.AddAttributeError(p.AtName("tags"), "Tags narrow synthetics checks only",
-				fmt.Sprintf("Remove `tags` from the `%s` target: only synthetics checks have tags to narrow by.", module))
+		if knownAndSet(t.Tags) && module != "synthetics" && module != "alerts" {
+			diags.AddAttributeError(p.AtName("tags"), "Tags narrow alerts and synthetics checks only",
+				fmt.Sprintf("Remove `tags` from the `%s` target: only alerts and synthetics checks have tags to narrow by.", module))
 		}
 		if knownAndSet(t.SloMode) && module != "slos" {
 			diags.AddAttributeError(p.AtName("slo_mode"), "slo_mode applies to SLOs only",

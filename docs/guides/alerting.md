@@ -269,8 +269,10 @@ Scheduled alerts, SLO alerts, and other composites. Real-time alerts are not:
 they have no scheduled state for a composite to read, and are rejected with
 *child alert ... is not eligible for composite evaluation*.
 
-A composite may reference another composite, but only one level deep. A
-composite of composites of composites is rejected, as is any reference cycle.
+On OpenObserve v1.2.0 a composite may reference another composite, but only
+one level deep; a composite of composites of composites is rejected, as is any
+reference cycle. Later releases refuse a composite child altogether
+(`child_is_composite`): name the other composite's children directly instead.
 
 ### Warnings and stale children
 
@@ -693,8 +695,9 @@ resource "openobserve_composite_alert" "unmitigated_errors" {
   tags     = ["prod", "service:checkout"]
 }
 
-# A composite may reference another composite, one level deep. Deeper nesting
-# is rejected.
+# OpenObserve v1.2.0 lets a composite reference another composite, one level
+# deep. Later releases refuse a composite child (`child_is_composite`), so on
+# those, name the other composite's children directly instead.
 resource "openobserve_composite_alert" "checkout_unhealthy" {
   name         = "checkout-unhealthy"
   folder_id    = openobserve_folder.reliability.folder_id
