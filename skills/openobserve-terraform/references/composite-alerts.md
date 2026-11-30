@@ -1,7 +1,9 @@
 # Composite alerts
 
 `openobserve_composite_alert` fires on a boolean expression over other alerts'
-current states rather than on a query of its own. Added in provider 1.2.0.
+current states rather than on a query of its own. Added in provider 1.2.0;
+this file describes provider 1.8.0 against OpenObserve v1.2.0, and says where
+later OpenObserve releases differ.
 
 The point is actionability. "The error rate is high" pages whether or not anyone
 can act on it. "The error rate is high **and** a deploy went out in the last
@@ -34,15 +36,25 @@ changes state, so it has no schedule of its own. The server does not ignore
 scheduling fields, it **rejects** them with `composite_unsupported_field`,
 naming the first offender.
 
-Rejected: `anomaly_config`, `id`, `stream_name`, `query_condition`,
-`row_template`, `is_real_time`, `deduplication`, `tz_offset`, and every
-`trigger_condition` field except `silence`, meaning `period`, `operator`,
-`threshold`, `warning_threshold`, `notify_on_warning`, `frequency`,
-`frequency_type`, `cron`, `timezone`, `tolerance_in_secs`.
+Rejected on v1.2.0: `anomaly_config`, `id`, `stream_name`, `query_condition`,
+`row_template`, `is_real_time`, `tz_offset`, and every `trigger_condition`
+field except `silence`, meaning `period`, `operator`, `threshold`,
+`warning_threshold`, `notify_on_warning`, `frequency`, `frequency_type`,
+`cron`, `timezone`, `tolerance_in_secs`.
 
 The provider's schema simply has no attributes for any of these, so this is a
 compile-time fact rather than a runtime surprise. **`silence` is the only
-scheduling attribute.**
+scheduling attribute**, alongside the pending period below, which is not a
+schedule.
+
+**`pending_period_sec` is accepted** (provider 1.4.0+): the expression has to
+stay true this many seconds before the composite fires. It matters more here
+than on an ordinary alert, because two children happening to be true in the
+same instant is not the same as both being true for a minute. It is a
+top-level attribute, defaults to 0, and a negative value is rejected during
+`plan` (`Pending period cannot be negative`). Unlike `openobserve_alert`, a
+composite has none of the recovery settings (`notify_on_recovery`,
+`keep_firing_for` and the rest).
 
 ## 2. Full attribute list
 
@@ -59,13 +71,14 @@ scheduling attribute.**
 | `template` | no | Overrides each destination's own template |
 | `context_attributes` | no | Key/value map for the template |
 | `silence` | no | Minutes quiet after firing. Default 0 |
+| `pending_period_sec` | no | Seconds the expression must hold before firing. Default 0. Provider 1.4.0+ |
 | `creates_incident` | no | Default `false` |
 | `workflows` | no | Workflow IDs |
 | `priority` | no | 1 to 5 |
 | `tags` | no | Selection tags |
 | `child_alert_ids` | computed | Children the server resolved, in expression order |
 | `scheduler_job_present` | computed | Whether a scheduler job currently backs it |
-| `alert_id` | computed | Shares the alert ID namespace, so a composite can be another composite's child |
+| `alert_id` | computed | Shares the alert ID namespace. On v1.2.0 that lets a composite be another composite's child; later releases refuse it (section 5) |
 
 Note there is no `owner` attribute. The composite detail endpoint does not
 report one, so the provider does not model a field it could never verify.
@@ -114,7 +127,7 @@ child `2abc...` referenced more than once
 ### Constraints checked only by the server
 
 Whether each child exists and is readable, whether a child is eligible, and
-whether the reference graph stays acyclic and within depth 2. These need the
+the nesting rule, which differs by server version (section 5). These need the
 organization's alert graph, which only the server holds.
 
 ---
@@ -148,22 +161,34 @@ the same one-time reconciliation every other resource has after an import.
 
 ## 5. Eligible children
 
-Scheduled alerts, SLO alerts, and other composites.
+Scheduled alerts and SLO alerts everywhere; other composites only on
+OpenObserve v1.2.0.
 
 **Real-time alerts are not eligible.** They have no scheduled state for a
-composite to read, and are rejected with `child_not_eligible`.
+composite to read, and are rejected with `child_not_eligible`
+(`child alert <id> is not eligible for composite evaluation`).
 
-A composite may reference another composite, but only **one level deep**, and
-never in a cycle. Depth 3 is rejected with `composite_too_deep`.
+### Nesting depends on the server version
+
+| OpenObserve | A composite as a child |
+|---|---|
+| v1.2.0 | Allowed, **one level deep**, never in a cycle. A cycle is `composite_cycle` (409); a composite of a composite of a composite is `composite_too_deep` (409, `composite graph exceeds nesting depth two`) |
+| Later releases | Refused outright: `child_is_composite` (400), `child alert <id> is a composite alert; a composite can reference only scheduled alerts`. Cycles and depth can no longer arise |
 
 ```hcl
-# Legal: a composite of two composites.
+# Legal on v1.2.0 only: a composite of two composites.
 resource "openobserve_composite_alert" "checkout_unhealthy" {
   name       = "checkout-unhealthy"
   folder_id  = openobserve_folder.reliability.folder_id
   expression = "{${openobserve_composite_alert.bad_deploy.alert_id}} || {${openobserve_composite_alert.unmitigated_errors.alert_id}}"
 }
 ```
+
+**For configuration that must outlive a server upgrade, do not nest.** Name
+the other composite's children directly in this expression instead; the
+maximum of 10 children usually leaves room. The provider (1.8.0+) appends that
+advice to a `child_is_composite` error. The `examples/composite-alerts`
+module nests one level, so it applies on v1.2.0 and not on later releases.
 
 ---
 
