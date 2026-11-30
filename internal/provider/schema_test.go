@@ -127,12 +127,16 @@ func TestExpectedResourcesAreRegistered(t *testing.T) {
 
 	expected := []string{
 		"openobserve_alert",
+		"openobserve_alert_calibration_config",
 		"openobserve_alert_destination",
 		"openobserve_alert_template",
 		"openobserve_dashboard",
 		"openobserve_folder",
 		"openobserve_group",
+		"openobserve_incident_integration",
+		"openobserve_org_settings",
 		"openobserve_organization",
+		"openobserve_password_policy",
 		"openobserve_role",
 		"openobserve_service_account",
 		"openobserve_slo",
