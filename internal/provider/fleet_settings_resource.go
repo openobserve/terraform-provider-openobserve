@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/setvalidator"
@@ -326,6 +327,8 @@ func fleetOrgSettingsBody(ctx context.Context, m *FleetSettingsResourceModel, di
 	if body.RestrictedComponents == nil {
 		body.RestrictedComponents = []string{}
 	}
+	// A set has no order; sorting makes equal sets equal bodies.
+	sort.Strings(body.RestrictedComponents)
 	return body
 }
 

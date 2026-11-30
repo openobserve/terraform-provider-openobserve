@@ -287,15 +287,11 @@ func (r *StreamPatternAssociationResource) Create(ctx context.Context, req resou
 		return
 	}
 	plan.ID = types.StringValue(id)
-	found := r.refresh(ctx, org, &plan, &resp.Diagnostics)
+	// A stale read-back is a warning here: the association is stored with
+	// the planned values, and failing would taint it, so the next apply
+	// would remove it and add it again, leaving a gap in its redaction.
+	r.refresh(ctx, org, &plan, true, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
-		if found {
-			// The association exists with the planned values, though the
-			// node that answered does not show them yet. Record it, so
-			// Terraform marks it tainted and replaces it, rather than
-			// leaving it on the server untracked.
-			resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
-		}
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
@@ -305,16 +301,16 @@ func (r *StreamPatternAssociationResource) Create(ctx context.Context, req resou
 // planned policy and apply_at. An association the server accepted but does
 // not report is an error: an open-source server accepts the settings update
 // and ignores pattern associations. So is one that keeps another policy or
-// apply_at for the whole wait; found then reports that the association
-// exists, and m keeps the planned values.
-func (r *StreamPatternAssociationResource) refresh(ctx context.Context, org string, m *StreamPatternAssociationResourceModel, diags *diag.Diagnostics) (found bool) {
+// apply_at for the whole wait, or with staleIsWarning a warning, and m keeps
+// the planned values the server stored.
+func (r *StreamPatternAssociationResource) refresh(ctx context.Context, org string, m *StreamPatternAssociationResourceModel, staleIsWarning bool, diags *diag.Diagnostics) {
 	policy, applyAt := m.Policy.ValueString(), m.ApplyAt.ValueString()
 	matches := func(a *PatternAssociationAPI) bool { return a.Policy == policy && a.ApplyAt == applyAt }
 	got, _, err := r.lookupSettled(ctx, org, m, regexPatternSettle, matches)
 	if err != nil {
 		summary, detail := regexPatternErrorDiag("reading", "stream pattern association", err)
 		diags.AddError(summary, detail)
-		return false
+		return
 	}
 	if got == nil {
 		diags.AddError("Pattern association not kept by the server",
@@ -322,20 +318,24 @@ func (r *StreamPatternAssociationResource) refresh(ctx context.Context, org stri
 				"stream does not report it. Pattern associations need OpenObserve Enterprise; an open-source "+
 				"server accepts the settings update and ignores them.",
 				m.PatternID.ValueString(), m.Field.ValueString(), m.streamLabel()))
-		return false
+		return
 	}
 	if !matches(got) {
 		m.PatternName = types.StringValue(got.PatternName)
-		diags.AddError("Pattern association does not read back as planned",
-			fmt.Sprintf("OpenObserve accepted policy %s, %s for pattern %q on field %q of the %s, but after "+
-				"waiting %s it still reports policy %s, %s. On a cluster, the node that answered has not "+
-				"applied the change yet; run `terraform apply` again once the cluster has caught up.",
-				policy, applyAt, m.PatternID.ValueString(), m.Field.ValueString(), m.streamLabel(),
-				regexPatternSettle, got.Policy, got.ApplyAt))
-		return true
+		summary := "Pattern association does not read back as planned"
+		detail := fmt.Sprintf("OpenObserve accepted policy %s, %s for pattern %q on field %q of the %s, but after "+
+			"waiting %s the node that answered still reports policy %s, %s: on a cluster, it has not applied "+
+			"the change yet.", policy, applyAt, m.PatternID.ValueString(), m.Field.ValueString(), m.streamLabel(),
+			regexPatternSettle, got.Policy, got.ApplyAt)
+		if staleIsWarning {
+			diags.AddWarning(summary, detail+" The association is stored with the planned values and recorded "+
+				"in state; the next refresh shows whether every node has caught up.")
+			return
+		}
+		diags.AddError(summary, detail+" Run `terraform apply` again once the cluster has caught up.")
+		return
 	}
 	applyPatternAssociationToModel(got, m)
-	return true
 }
 
 func applyPatternAssociationToModel(a *PatternAssociationAPI, m *StreamPatternAssociationResourceModel) {
@@ -394,7 +394,7 @@ func (r *StreamPatternAssociationResource) Update(ctx context.Context, req resou
 	plan.OrgID = types.StringValue(org)
 	plan.ID = types.StringValue(patternAssociationResourceID(org, plan.StreamType.ValueString(),
 		plan.StreamName.ValueString(), plan.Field.ValueString(), plan.PatternID.ValueString()))
-	r.refresh(ctx, org, &plan, &resp.Diagnostics)
+	r.refresh(ctx, org, &plan, false, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}

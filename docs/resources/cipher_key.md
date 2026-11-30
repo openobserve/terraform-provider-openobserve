@@ -7,7 +7,7 @@ description: |-
   Requires OpenObserve Enterprise (tested against v1.2.0).
   The key material is kept in OpenObserve (store.type = "local") or fetched from Akeyless (store.type = "akeyless"). The server checks every key by encrypting a test string with it, so a create or update with key material that does not suit the mechanism, or an Akeyless store the server cannot reach, is refused.
   Secrets are not read back. The server masks the local key, the Akeyless access ID, the access key and the LDAP credentials, so the provider keeps the values from the configuration and a change made outside Terraform to any of them is not detected. An imported key has no secrets in state, so the first apply after an import sends the configured ones again.
-  Changing the key material makes data encrypted with the old key undecryptable. Changing name replaces the key, and changing store.local, or the Akeyless store or secret the key material comes from, updates the key in place without re-encrypting anything: either way, data encrypted with the old key material can no longer be decrypted with this key. Changing only the Akeyless credentials is safe as long as they reach the same key material.
+  Changing the key material makes data encrypted with the old key undecryptable. Changing store.local, or the Akeyless store or secret the key material comes from, updates the key in place without re-encrypting anything, so data encrypted with the old key material can no longer be decrypted with this key. Changing only the Akeyless credentials is safe as long as they reach the same key material. Changing name replaces the key: with the same key material the data still decrypts, but only under the new name, so queries using the old name fail.
 ---
 
 # openobserve_cipher_key (Resource)
@@ -20,7 +20,7 @@ The key material is kept in OpenObserve (`store.type = "local"`) or fetched from
 
 **Secrets are not read back.** The server masks the local key, the Akeyless access ID, the access key and the LDAP credentials, so the provider keeps the values from the configuration and a change made outside Terraform to any of them is not detected. An imported key has no secrets in state, so the first apply after an import sends the configured ones again.
 
-**Changing the key material makes data encrypted with the old key undecryptable.** Changing `name` replaces the key, and changing `store.local`, or the Akeyless store or secret the key material comes from, updates the key in place without re-encrypting anything: either way, data encrypted with the old key material can no longer be decrypted with this key. Changing only the Akeyless credentials is safe as long as they reach the same key material.
+**Changing the key material makes data encrypted with the old key undecryptable.** Changing `store.local`, or the Akeyless store or secret the key material comes from, updates the key in place without re-encrypting anything, so data encrypted with the old key material can no longer be decrypted with this key. Changing only the Akeyless credentials is safe as long as they reach the same key material. Changing `name` replaces the key: with the same key material the data still decrypts, but only under the new name, so queries using the old name fail.
 
 ## Example Usage
 
@@ -31,8 +31,8 @@ The key material is kept in OpenObserve (`store.type = "local"`) or fetched from
 #
 # Changing the key material (store.local, or the Akeyless store or secret it
 # comes from) updates the key in place without re-encrypting anything: data
-# encrypted with the old key material can no longer be decrypted. So can data
-# encrypted under a key whose name changes, as that replaces the key.
+# encrypted with the old key material can no longer be decrypted. Changing
+# the name replaces the key; queries must then use the new name.
 
 variable "cipher_key" {
   description = "64 random bytes in base64: openssl rand -base64 64 | tr -d '\\n'"

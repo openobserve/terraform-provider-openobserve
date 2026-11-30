@@ -120,10 +120,11 @@ func (r *CipherKeyResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 			"a change made outside Terraform to any of them is not detected. An imported key has no secrets " +
 			"in state, so the first apply after an import sends the configured ones again.\n\n" +
 			"**Changing the key material makes data encrypted with the old key undecryptable.** Changing " +
-			"`name` replaces the key, and changing `store.local`, or the Akeyless store or secret the key " +
-			"material comes from, updates the key in place without re-encrypting anything: either way, " +
-			"data encrypted with the old key material can no longer be decrypted with this key. Changing " +
-			"only the Akeyless credentials is safe as long as they reach the same key material.",
+			"`store.local`, or the Akeyless store or secret the key material comes from, updates the key in " +
+			"place without re-encrypting anything, so data encrypted with the old key material can no " +
+			"longer be decrypted with this key. Changing only the Akeyless credentials is safe as long as " +
+			"they reach the same key material. Changing `name` replaces the key: with the same key material " +
+			"the data still decrypts, but only under the new name, so queries using the old name fail.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:      true,
