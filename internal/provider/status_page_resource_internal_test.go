@@ -413,6 +413,15 @@ func TestStatusPagePasswordSentOnlyOnChange(t *testing.T) {
 	if body := statusPageUpdateFromModel(&plan, &prior); body.Password == nil || *body.Password != "" {
 		t.Errorf("removed password not cleared: %v", body.Password)
 	}
+	// A password set outside Terraform, never read back, is cleared too.
+	prior.Password = types.StringNull()
+	if body := statusPageUpdateFromModel(&plan, &prior); body.Password == nil || *body.Password != "" {
+		t.Errorf("unmanaged password not cleared: %v", body.Password)
+	}
+	// The update that follows a create has nothing to clear.
+	if body := statusPageUpdateFromModel(&plan, nil); body.Password != nil {
+		t.Errorf("create sent a password: %v", *body.Password)
+	}
 }
 
 // A component keeps its id across a reorder or an added component, matched
@@ -739,5 +748,26 @@ func TestStatusPageDomainValidator(t *testing.T) {
 		if resp.Diagnostics.HasError() == ok {
 			t.Errorf("%q: ok=%v, diags %v", in, ok, resp.Diagnostics)
 		}
+	}
+}
+
+// An open-source server keeps a logo it was told to clear; the provider says
+// so instead of reporting an inconsistent result.
+func TestStatusPageLogoNotClearedOnOpenSource(t *testing.T) {
+	t.Parallel()
+	fake, client := newFakeStatusPages(t)
+	r := &StatusPageResource{client: client}
+	plan := basicStatusPage()
+	plan.LogoImg = types.StringValue("aW1n")
+	state, diags := createStatusPage(t, r, plan)
+	if diags.HasError() {
+		t.Fatalf("create: %v", diags)
+	}
+	fake.oss = true
+	next := state
+	next.LogoImg = types.StringNull()
+	_, diags = updateStatusPage(t, r, next, state)
+	if !diags.HasError() || !strings.Contains(diags.Errors()[0].Summary(), "not cleared") {
+		t.Errorf("want a not-cleared diagnostic, got %v", diags)
 	}
 }

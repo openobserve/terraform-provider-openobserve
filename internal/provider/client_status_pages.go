@@ -64,8 +64,9 @@ type statusPageCreateAPI struct {
 
 // statusPageUpdateAPI is the body of a PUT. The server changes only the
 // fields present, so a field is cleared by sending its empty value: an empty
-// string clears description, brand_name, accent_color, logo_img, favicon_img
-// and password. confirm_after_secs cannot be cleared at all.
+// string unsets logo_img, favicon_img and password, and is stored as "" for
+// description, brand_name and accent_color, which reads back as unset.
+// confirm_after_secs cannot be cleared at all.
 type statusPageUpdateAPI struct {
 	Name              *string `json:"name,omitempty"`
 	Description       *string `json:"description,omitempty"`

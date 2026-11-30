@@ -110,7 +110,7 @@ output "status_page_url" {
 - `accent_color` (String) Accent color, as `#RRGGBB`.
 - `brand_name` (String) Brand name shown in the page header.
 - `component` (Block List) A component of the page, in display order: a named group of checks whose worst status is the component's status. (see [below for nested schema](#nestedblock--component))
-- `confirm_after_secs` (Number) Also open an incident once a check has been failing for this many seconds, even before `confirm_failures` runs have failed. The server cannot unset it, so removing it from the configuration replaces the page (which gets a new `slug` and loses its history).
+- `confirm_after_secs` (Number) Also open an incident once a check has been failing for this many seconds, even before `confirm_failures` runs have failed. The server cannot unset it once set, so leaving it out of the configuration keeps whatever the page has; to switch the timer off in practice, set a very large value such as `2147483647`.
 - `confirm_failures` (Number) Consecutive failed runs of a check before the page opens an incident for it, 1 to 10. Defaults to 2.
 - `confirm_recovery` (Number) Consecutive passing runs of a check before the page resolves its incident, 1 to 10. Defaults to 2.
 - `description` (String) Text shown under the title.

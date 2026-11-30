@@ -200,15 +200,13 @@ func (r *StatusPageResource) Schema(_ context.Context, _ resource.SchemaRequest,
 			},
 			"confirm_after_secs": schema.Int64Attribute{
 				Optional: true,
+				Computed: true,
 				Description: "Also open an incident once a check has been failing for this many seconds, even " +
-					"before `confirm_failures` runs have failed. The server cannot unset it, so removing it " +
-					"from the configuration replaces the page (which gets a new `slug` and loses its history).",
-				Validators: []validator.Int64{int64validator.Between(0, math.MaxInt32)},
-				PlanModifiers: []planmodifier.Int64{
-					int64planmodifier.RequiresReplaceIf(confirmAfterSecsRemoved,
-						"Removing confirm_after_secs replaces the page: the server cannot unset it.",
-						"Removing `confirm_after_secs` replaces the page: the server cannot unset it."),
-				},
+					"before `confirm_failures` runs have failed. The server cannot unset it once set, so leaving " +
+					"it out of the configuration keeps whatever the page has; to switch the timer off in " +
+					"practice, set a very large value such as `2147483647`.",
+				Validators:    []validator.Int64{int64validator.Between(0, math.MaxInt32)},
+				PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
 			},
 			"brand_name": schema.StringAttribute{
 				Optional:    true,
@@ -280,12 +278,6 @@ func (r *StatusPageResource) Schema(_ context.Context, _ resource.SchemaRequest,
 			},
 		},
 	}
-}
-
-// confirmAfterSecsRemoved forces a replacement when confirm_after_secs goes
-// from set to unset: the server keeps the old value otherwise.
-func confirmAfterSecsRemoved(_ context.Context, req planmodifier.Int64Request, resp *int64planmodifier.RequiresReplaceIfFuncResponse) {
-	resp.RequiresReplace = !req.StateValue.IsNull() && req.ConfigValue.IsNull()
 }
 
 func (r *StatusPageResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
@@ -429,6 +421,9 @@ func (r *StatusPageResource) keepCreated(ctx context.Context, plan *StatusPageRe
 	}
 	if plan.PublicURL.IsUnknown() {
 		plan.PublicURL = types.StringNull()
+	}
+	if plan.ConfirmAfterSecs.IsUnknown() {
+		plan.ConfirmAfterSecs = types.Int64Null()
 	}
 	if !plan.Components.IsNull() && !plan.Components.IsUnknown() {
 		var comps []StatusPageComponentModel
@@ -593,10 +588,20 @@ func (r *StatusPageResource) refresh(ctx context.Context, org, id string, model 
 		{"logo_img", model.LogoImg, p.LogoImg},
 		{"favicon_img", model.FaviconImg, p.FaviconImg},
 	} {
-		if !img.planned.IsNull() && (img.got == nil || *img.got != img.planned.ValueString()) {
+		got := ""
+		if img.got != nil {
+			got = *img.got
+		}
+		switch {
+		case !img.planned.IsNull() && got != img.planned.ValueString():
 			diags.AddAttributeError(path.Root(img.name), "Status page "+img.name+" was not saved",
 				fmt.Sprintf("OpenObserve accepted `%s` but did not store it. Page logos and favicons need "+
 					"OpenObserve Enterprise; remove `%s` on an open-source server.", img.name, img.name))
+		case img.planned.IsNull() && got != "":
+			diags.AddAttributeError(path.Root(img.name), "Status page "+img.name+" was not cleared",
+				fmt.Sprintf("OpenObserve accepted clearing `%s` but kept it. Only OpenObserve Enterprise "+
+					"changes page logos and favicons; clear it in the UI of an Enterprise server, or set `%s` "+
+					"to the stored value.", img.name, img.name))
 		}
 	}
 	if diags.HasError() {
@@ -652,7 +657,8 @@ func statusPageUpdateFromModel(plan, prior *StatusPageResourceModel) statusPageU
 		if prior == nil || !prior.Password.Equal(plan.Password) {
 			body.Password = optString(plan.Password)
 		}
-	case plan.Password.IsNull() && prior != nil && !prior.Password.IsNull():
+	case plan.Password.IsNull() && prior != nil:
+		// Also clears a password set outside Terraform, which is never read.
 		empty := ""
 		body.Password = &empty
 	}
