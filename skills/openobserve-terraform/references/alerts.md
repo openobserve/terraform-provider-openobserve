@@ -1,9 +1,16 @@
 # Alerts
 
 `openobserve_alert` covers scheduled and real-time alerts across four query
-types. Composite alerts are a separate resource; see `composite-alerts.md`.
+types. Three neighbours are separate resources with their own reference files:
 
-Alerts use the v2 API (`/api/v2/{org}/alerts`).
+| Resource | Read |
+|---|---|
+| `openobserve_composite_alert` | `composite-alerts.md` |
+| `openobserve_anomaly_alert` (Enterprise v1.1.0+) | `anomaly-alerts.md` |
+| `openobserve_downtime` (Enterprise v1.2.0-rc1+) | `downtimes.md` |
+
+Alerts use the v2 API (`/api/v2/{org}/alerts`). This file describes provider
+1.8.0 against OpenObserve v1.2.0.
 
 An alert has two halves:
 
@@ -63,6 +70,17 @@ OpenObserve marks a template as the organization default when it is the only
 one, whatever you set. The provider treats the field as computed so this does
 not become permanent drift.
 
+### Destination `metadata` (provider 1.5.0+)
+
+A sensitive map of strings stored with a webhook (`http`) destination; other
+types do not keep it. OpenObserve keeps credentials there (a PagerDuty routing
+key, for example) and the UI records its own keys such as `prebuilt_type` and
+`render_format`. Left unset, the server's map is kept across updates; `{}`
+clears it. Before 1.5.0 every update also cleared `output_format` and
+`destination_type_name`, which left a prebuilt destination made in the UI
+marked prebuilt but no longer formatted as one. Those are now sent back as the
+server holds them.
+
 ### Prebuilt templates
 
 The server ships read-only templates (`prebuilt_slack`, `prebuilt_pagerduty`,
@@ -120,10 +138,34 @@ conditions = jsonencode({
 
 `not` is the third form, and it holds a single object rather than an array.
 
-> The UI's `filterType`/`logicalOperator` group shape is **not** accepted by the
-> API. Sending it returns
+> The UI's `filterType`/`logicalOperator` group shape is **not** accepted bare.
+> Sending it returns
 > `422 Failed to parse V1 conditions: data did not match any variant of untagged
-> enum ConditionList`. Use the nesting above.
+> enum ConditionList`. Use the nesting above, or wrap the group as a v2
+> document:
+>
+> ```hcl
+> conditions = jsonencode({
+>   version = 2
+>   conditions = {
+>     filterType      = "group"
+>     logicalOperator = "AND"
+>     conditions = [
+>       { filterType = "condition", column = "level", operator = "=", value = "error", logicalOperator = "AND" },
+>     ]
+>   }
+> })
+> ```
+>
+> The wrapped form applies and plans clean on v1.2.0, and is the same document
+> an `openobserve_pipeline` condition node takes (provider 1.5.0+), so one
+> condition can move between the two unchanged.
+
+`conditions` is stored as written (provider 1.4.3+). Before that it was
+re-marshalled (keys sorted, whitespace removed, `2.0` written as `2`), so a
+pretty-printed `file()` failed with `Provider produced inconsistent result
+after apply`. A state written by an older provider can show one in-place
+update of the attribute on the first plan after upgrading.
 
 `custom` is also the family that supports `aggregation`; see section 5.
 
@@ -311,7 +353,7 @@ It round-trips unchanged either way, so this never shows as drift.
 ```hcl
 trigger_condition {
   period             = 15        # lookback window, minutes
-  operator           = ">="      # see the operator list in section 3
+  operator           = ">="      # symbols only; see section 2
   threshold          = 100
   warning_threshold  = 50
   notify_on_warning  = false     # record warnings without paging
@@ -388,7 +430,17 @@ trigger_condition {
 
 `is_real_time = true` on the alert evaluates as matching data arrives rather
 than on a schedule. A real-time alert cannot be a composite child, because it
-produces no scheduled state for a composite to read.
+produces no scheduled state for a composite to read, and it takes none of the
+recovery settings in section 9.
+
+### `operator` and `threshold` keep the server's value when unset
+
+Both are Optional and Computed. On a new alert an unset `operator` is sent as
+`>=` and an unset `threshold` as `1` (an SLO alert gets `=` and `0`, its
+non-gate). On an existing alert, unset means "keep what the server holds", so
+a threshold edited in the UI is not reset by an unrelated change. The same
+applies to `aggregation.group_by`. Before provider 1.5.0 every update reset
+them.
 
 ---
 
@@ -475,6 +527,16 @@ query_condition {
 Aggregation multi-alerts require a non-empty `group_by` and an orderable
 operator.
 
+> **The `group_by` columns must already be in the stream's schema.**
+> OpenObserve v1.2.0 checks this when a `custom` alert is saved, and a stream
+> that was only declared in Terraform has `_timestamp` and nothing else until
+> data arrives:
+>
+> `HTTP 400: Group by column service not found on stream app_logs`
+>
+> In a fresh organization, ingest one record carrying the column before
+> applying the alert. A `sql` alert is not checked this way.
+
 ### PromQL: the group is each returned series' label set
 
 ```hcl
@@ -507,6 +569,22 @@ collapses to a single verdict, so twelve breaching namespaces produce one
 notification. Rewriting it as a `custom` alert with an `aggregation` block and
 `multi_alert = true` gives one notification per namespace.
 
+### Rules every multi-alert follows
+
+These apply to an aggregation multi-alert and a PromQL multi-alert alike. The
+server checks them on every save; the provider does not catch them during
+`plan`, so they arrive as an apply-time 400 with these messages:
+
+| Rule | Server message fragment |
+|---|---|
+| The count gate must mean "any group": `>= 1` or `> 0` | `cannot be combined with a group-count threshold` |
+| `warning_threshold`, if set, must also be "any group" | `cannot be combined with a warning group-count threshold` |
+| An ordered operator (`>`, `>=`, `<`, `<=`) in `having` or `promql_condition` | `needs an ordered comparison (>, >=, <, <=)` |
+| No `creates_incident = true` | `cannot yet be combined with incident creation` |
+| No `multi_time_range` | `cannot be combined with multi-window comparison` |
+| A PromQL multi-alert needs `promql_condition` (unless in rule mode) | `per-series alerting needs a PromQL condition` |
+| A `custom` aggregation multi-alert needs `group_by` | `requires at least one group_by column` |
+
 ### SLO: not yet supported
 
 `slo_condition.multi_alert` exists and is in the server's own struct, but the
@@ -519,7 +597,195 @@ the moment the server does.
 
 ---
 
-## 7. Deduplication
+## 7. Comparing against history: `multi_time_range`
+
+Each block adds a historical window the current one is compared against:
+
+```hcl
+query_condition {
+  type = "sql"
+  sql  = "SELECT count(*) AS n FROM \"app_logs\""
+
+  multi_time_range {
+    offset = "1d"
+  }
+  multi_time_range {
+    offset = "7d"
+  }
+}
+```
+
+It works from a `dynamic "multi_time_range"` block whose `for_each` comes from
+a variable (provider 1.2.1+; before that, plan failed with `Received unknown
+value, however the target type cannot handle unknown values`). It cannot be
+combined with a multi-alert or with PromQL rule mode.
+
+---
+
+## 8. PromQL rule mode
+
+`query_condition.promql_rule_mode = true` evaluates `promql` the way a
+Prometheus alerting rule does: every series the expression returns is firing,
+so the comparison belongs in the expression itself. Provider 1.6.0+,
+OpenObserve v1.2.0-rc1+.
+
+```hcl
+resource "openobserve_alert" "error_rate" {
+  name               = "checkout-error-rate"
+  stream_type        = "metrics" # required
+  stream_name        = "errors_total"
+  destinations       = [openobserve_alert_destination.slack.name]
+  pending_period_sec = 120
+
+  query_condition {
+    type               = "promql"
+    promql             = "sum by (pod) (rate(errors_total[5m])) > 0.1"
+    promql_rule_mode   = true
+    promql_multi_alert = true # required by the pending period
+  }
+
+  trigger_condition {
+    period    = 5
+    frequency = 1
+    # operator and threshold left at >= 1
+  }
+}
+```
+
+Everything else that would compare is refused, and the provider catches all
+of it during `plan`:
+
+| Conflict | Diagnostic summary |
+|---|---|
+| `type` other than `promql` | `Rule mode needs a PromQL alert` |
+| `stream_type` other than `metrics` | `Rule mode needs a metrics stream` |
+| `promql_condition`, `promql_warning_value`, `aggregation`, `multi_time_range`, `trigger_condition.warning_threshold` | `Not accepted in rule mode` |
+| A trigger other than `>= 1` or `> 0` | `Rule mode fires on any returned series` |
+| `pending_period_sec > 0` without `promql_multi_alert = true` | `Rule mode with a pending period is a multi-alert` |
+| `pending_period_sec > 0` with `creates_incident = true` | `Rule mode with a pending period cannot open incidents` |
+
+The pending-period rules exist because the server turns on
+`promql_multi_alert` by itself when rule mode has a pending period, so that
+each series waits out its own period. Writing it explicitly is what keeps the
+apply from failing as an inconsistent result. An `= 0` trigger is rewritten by
+the server to `>= 1`, which is why it is refused rather than accepted.
+
+The checks run on the **planned** values, so they also fire when rule mode was
+switched on in the UI and the attribute is unset (the message then starts
+`This alert has promql_rule_mode switched on in OpenObserve`). Unset, the
+attribute keeps the server's value as long as the alert stays PromQL, and is
+dropped when it stops being one. The server's own messages, for a raw API
+call, are `PromQL rule mode requires a PromQL query`, `rule mode requires
+stream_type=metrics` and `PromQL rule mode cannot have Critical/Warning value
+thresholds or a series-count gate`.
+
+The `openobserve_alert` data source does not report `promql_rule_mode`.
+
+---
+
+## 9. Recovery, runbook and on-call settings
+
+Provider 1.6.0+ manages these (1.5.0 added `notify_on_recovery` and only
+preserved the rest):
+
+| Attribute | What it does | OpenObserve |
+|---|---|---|
+| `notify_on_recovery` | Notify when a firing alert's condition clears. A multi-alert sends one per recovered group | v1.1.0 |
+| `recovery_destinations` | Where the recovery goes, when not to `destinations`. Empty means `destinations` | v1.1.0 |
+| `keep_firing_for` | Seconds the condition must stay clear before recovering, 0 to 86400. Stops a flapping condition paging and recovering every few minutes | v1.1.0 |
+| `suppress_repeats` | Notify once per state change instead of on every firing evaluation. `silence` is still checked first | v1.2.0-rc1; **honored on Enterprise only** |
+| `runbook_url` | Copied onto every on-call page. `http://` or `https://` with a host, no whitespace, at most 2048 characters | v1.1.0 |
+| `oncall_team` | ID of the on-call team to page (`openobserve_oncall_team.x.id`), overriding ownership discovery | v1.1.0, Enterprise with on-call |
+
+```hcl
+resource "openobserve_alert" "high_error_rate" {
+  # ...
+  notify_on_recovery    = true
+  recovery_destinations = [openobserve_alert_destination.slack.name]
+  keep_firing_for       = 300
+  suppress_repeats      = true
+  runbook_url           = "https://runbooks.example.com/high-error-rate"
+  oncall_team           = openobserve_oncall_team.checkout.id
+}
+```
+
+### Unset keeps the server's value
+
+OpenObserve replaces the whole alert on update, so the provider reads these
+settings just before each update and sends back what the server holds for any
+that the configuration leaves unset. A value set in the UI therefore survives
+an unrelated change. Set the attribute and it is managed: a change made
+elsewhere shows as drift. Removing it from a configuration that set it stops
+managing it and leaves the server's value as it is. The same holds for
+`destinations` (and, as section 4 says, the trigger's `operator` and
+`threshold`).
+
+Three consequences worth knowing:
+
+- **An alert created without them starts from the server default**, which is
+  `false`, empty or 0. That includes an alert Terraform *replaces* (a change of
+  `stream_type` or `stream_name`), so set `notify_on_recovery` explicitly where
+  it must survive a replacement.
+- **Clearing a string needs `""`.** `runbook_url = ""` removes the link and
+  `oncall_team = ""` goes back to ownership discovery; state keeps `""` and the
+  plan stays clean. Deleting the line only stops managing it. The plan
+  displays the clear as `-> null`; that is cosmetic.
+- **The server forces some of them off.** An unset `recovery_destinations` is
+  dropped when `notify_on_recovery` ends up `false`, and unset
+  `recovery_destinations`, `keep_firing_for` and `suppress_repeats` are all
+  dropped on a real-time alert.
+
+### What is refused, and where
+
+During `plan`:
+
+| Combination | Diagnostic summary |
+|---|---|
+| `notify_on_recovery = true` on a real-time alert | `Recovery notifications do not apply to a real-time alert` |
+| non-zero `keep_firing_for` on a real-time alert | `keep_firing_for does not apply to a real-time alert` |
+| `suppress_repeats = true` on a real-time alert | `suppress_repeats does not apply to a real-time alert` |
+| `recovery_destinations` on a real-time alert | `recovery_destinations does not apply to a real-time alert` |
+| `recovery_destinations` with `notify_on_recovery = false`, or unset on a **new** alert, or unset and `false` on the server | `recovery_destinations needs notify_on_recovery` |
+| `keep_firing_for` outside 0 to 86400 | `keep_firing_for out of range` |
+| `runbook_url` that is not an http(s) URL with a host, has whitespace, or exceeds 2048 characters | `Invalid runbook_url` |
+| `oncall_team` with leading or trailing whitespace | `Leading or trailing whitespace` |
+
+At apply, from the provider: making an alert real-time while the server holds
+`notify_on_recovery = true` and the attribute is unset fails with `Recovery
+notifications are on for this alert`. The provider does not switch it off
+unasked; write `notify_on_recovery = false`.
+
+At apply, from the server, **while `notify_on_recovery` is true**, on every
+save including an update that did not touch the destinations:
+
+| Server message fragment | Cause |
+|---|---|
+| `recovery destination '<d>' is <Platform>, which recovers by closing the ticket its own firing opened` | A PagerDuty, Opsgenie or ServiceNow destination in `recovery_destinations` that is not also in `destinations`. Put it in `destinations`, where it already gets the recovery |
+| `has no PagerDuty integration key, and a resolve sent without one is discarded` | A PagerDuty destination without its integration key |
+| `That needs the firing payload to be a JSON object, and template '<t>' does not render one` | A platform destination whose template does not render a JSON object |
+
+So an update that leaves recovery on can fail on a destination that has not
+changed. An `oncall_team` that is not an on-call team ID of the organization
+is refused by the server too.
+
+### Older servers drop these silently
+
+A server older than a setting accepts the request and ignores the field.
+Rather than `Provider produced inconsistent result after apply`, the provider
+reports `The server did not keep this setting`, naming the version it needs
+(`v1.1.0`, or `v1.2.0-rc1` for `suppress_repeats` and `promql_rule_mode`):
+a **warning** on create, so the alert is not tainted and recreated, and an
+**error** on update. Upgrade the server or remove the attribute.
+
+### On the data source
+
+`data "openobserve_alert"` reports `notify_on_recovery`,
+`recovery_destinations`, `keep_firing_for`, `suppress_repeats`, `runbook_url`
+and `oncall_team`, but not `promql_rule_mode`.
+
+---
+
+## 10. Deduplication
 
 Collapses repeated firings of the same underlying issue.
 
@@ -537,7 +803,7 @@ condition fields for `custom`, GROUP BY columns for `sql`, label dimensions for
 
 ---
 
-## 8. Folders
+## 11. Folders
 
 Alerts live in alert folders, shared with SLOs.
 
@@ -559,9 +825,29 @@ resource "openobserve_alert" "example" {
 > `folder_id` changes, so from HCL it simply works, but this is why a hand-rolled
 > API script that only calls update appears to lose folder changes.
 
+### How the folder is read back (provider 1.5.0+)
+
+With RBAC and `list_only_permitted`, the org-wide alert list is empty for a
+user whose access comes from folder grants, so older providers could not see
+which folder held an alert: an import planned a move to the folder it was
+already in, and a move made in the UI never showed as drift. The provider now
+checks the folder in state first, then lists each alert folder once per run.
+If the alert is in no folder the credentials can list, the read keeps the
+folder it had and warns `Alert folder not found`; grant the provider's user
+read access to that folder.
+
+Import accepts `{org_id}/{alert_id}` or `{org_id}/{folder_id}/{alert_id}`. The
+folder in the three-part form is only where the lookup starts.
+
+> **Upgrade note.** An alert whose configuration leaves `folder_id` unset (so
+> it defaults to `"default"`) but which was moved to another folder in the UI
+> plans a move back to `default` on the first plan after upgrading to 1.5.0 or
+> later. That is real drift the provider could not see before. Set `folder_id`
+> to the alert's folder to keep it where it is.
+
 ---
 
-## 9. Alert names
+## 12. Alert names
 
 Rejected, not rewritten, for characters OpenFGA cannot carry: `:`, `#`, `?`,
 whitespace, `'`, `"`, `%`, `&` (regex `[:#?\s'"%&]+`), and separately `/`.
@@ -571,7 +857,7 @@ names, which the server silently rewrites instead.
 
 ---
 
-## 10. Remaining fields
+## 13. Remaining fields
 
 | Field | Notes |
 |---|---|
@@ -581,9 +867,14 @@ names, which the server silently rewrites instead.
 | `tz_offset` | Minutes, negative west of UTC |
 | `priority` | 1 (most urgent) to 5. Display metadata only; does not affect firing |
 | `tags` | Selection tags, for example `prod`, `service:checkout` |
-| `creates_incident` | Route through the incident system instead of notifying directly |
+| `creates_incident` | Route through the incident system instead of notifying directly. Refused on any multi-alert, including rule mode with a pending period |
 | `workflows` | Workflow IDs to trigger |
 | `enabled` | Disabled alerts stay configured but never evaluate |
+| `destinations` | Optional and Computed. Unset keeps the server's list across updates, so destinations added in the UI survive; set, it is managed |
+
+OpenObserve v1.2.0 also has an incident title template on alerts. The provider
+has no attribute for it yet, and sends back whatever the server holds on every
+update.
 
 > **Every alert needs a destination or a workflow:**
 >
@@ -591,7 +882,7 @@ names, which the server silently rewrites instead.
 
 ---
 
-## 11. A complete alert
+## 14. A complete alert
 
 ```hcl
 resource "openobserve_alert" "high_error_rate" {
@@ -606,6 +897,10 @@ resource "openobserve_alert" "high_error_rate" {
   tags     = ["prod", "service:checkout"]
 
   row_template = "service={service} count={total}"
+
+  notify_on_recovery = true
+  keep_firing_for    = 300
+  runbook_url        = "https://runbooks.example.com/high-error-rate"
 
   query_condition {
     type = "sql"
@@ -629,7 +924,7 @@ resource "openobserve_alert" "high_error_rate" {
 }
 ```
 
-## 12. Reading alerts back
+## 15. Reading alerts back
 
 ```hcl
 data "openobserve_alerts" "all" {}
@@ -640,6 +935,8 @@ output "alert_ids" {
 
 data "openobserve_alert" "one" {
   name = "high-error-rate"
+  # folder_id narrows a name lookup; alert_id looks up by ID instead, and
+  # then reports folder_id too (provider 1.5.0+)
 }
 ```
 
