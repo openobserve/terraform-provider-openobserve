@@ -129,14 +129,17 @@ func TestExpectedResourcesAreRegistered(t *testing.T) {
 		"openobserve_alert",
 		"openobserve_alert_destination",
 		"openobserve_alert_template",
+		"openobserve_cipher_key",
 		"openobserve_dashboard",
 		"openobserve_folder",
 		"openobserve_group",
 		"openobserve_organization",
+		"openobserve_regex_pattern",
 		"openobserve_role",
 		"openobserve_service_account",
 		"openobserve_slo",
 		"openobserve_stream",
+		"openobserve_stream_pattern_association",
 		"openobserve_user",
 	}
 

@@ -127,6 +127,9 @@ func (p *OpenObserveProvider) Resources(_ context.Context) []func() resource.Res
 		NewPipelineResource,
 		NewIngestionTokenResource,
 		NewSyntheticResource,
+		NewRegexPatternResource,
+		NewStreamPatternAssociationResource,
+		NewCipherKeyResource,
 	}
 }
 
