@@ -190,6 +190,28 @@ up` rather than at compile time.
 | `openobserve_pipeline`            | Graphs that transform records in flight between streams                 |
 | `openobserve_ingestion_token`     | Credentials for collectors and agents sending data in                   |
 | `openobserve_synthetic` ‡         | HTTP, TCP, TLS, SSH, and browser checks run from probe locations        |
+| `openobserve_status_page` ‡       | Public status pages built from synthetic checks, with components        |
+| `openobserve_status_page_domain` ‡§ | A custom domain for a status page, with its DNS ownership record      |
+| `openobserve_report`              | Scheduled dashboard reports by email, in report folders                 |
+| `openobserve_saved_view`          | Saved views of the logs, traces, and metrics explorer pages             |
+| `openobserve_org_settings`        | An organization's settings: trace fields, query limits, theme, and more |
+| `openobserve_oncall_team` §       | On-call teams, which alerts and integrations page                       |
+| `openobserve_oncall_team_member` §| One person on an on-call team                                           |
+| `openobserve_oncall_schedule` §   | A team's rotations, shift rules, and working-hours restrictions         |
+| `openobserve_oncall_escalation_policy` § | Who a team pages, when, and on which channels, per priority      |
+| `openobserve_oncall_team_channel` §| The destinations a team's pages post to                                |
+| `openobserve_oncall_ownership_rule` § | A team's claim on services and other dimensions                     |
+| `openobserve_oncall_routing_config` § | The organization's default on-call team                             |
+| `openobserve_incident_integration` § | Inbound alert sources (Grafana, Alertmanager, generic) that open incidents |
+| `openobserve_alert_calibration_config` § | How often alert calibration reviews an organization's alerts    |
+| `openobserve_regex_pattern` §     | Regex patterns for sensitive data redaction                             |
+| `openobserve_stream_pattern_association` § | A regex pattern applied to one stream field, with its policy   |
+| `openobserve_cipher_key` §        | Encryption keys for the `encrypt` and `decrypt` SQL functions           |
+| `openobserve_password_policy` §   | The instance-wide password policy for native users                      |
+| `openobserve_fleet` §             | Fleets of OpenTelemetry collectors, with heartbeat and rollout settings |
+| `openobserve_fleet_config` §      | Collector configurations, published as immutable versions               |
+| `openobserve_fleet_token` §       | Enrollment tokens collectors use to join a fleet                        |
+| `openobserve_fleet_settings` §    | An organization's fleet defaults, collector version, and restrictions   |
 
 ## Data Sources
 
@@ -217,6 +239,8 @@ up` rather than at compile time.
 | `openobserve_rum_token`            | The provider user's RUM token for an organization    |
 | `openobserve_synthetics` ‡         | Synthetic checks, with the ids an import needs       |
 | `openobserve_synthetic_locations` ‡| Probe locations, browsers, and viewports available   |
+| `openobserve_oncall_team(s)` §     | One on-call team by ID or name, or a listing         |
+| `openobserve_oncall_schedule_presets` § | The built-in schedule presets                   |
 
 † Requires OpenObserve Enterprise with OpenFGA enabled. Against an open-source
 deployment these return a diagnostic saying so rather than an opaque HTTP 403.
@@ -224,7 +248,11 @@ Everything else, including SLOs, works on both editions, except the resources
 marked §.
 
 § Requires OpenObserve Enterprise: v1.1.0 or later for anomaly alerts, v1.2.0-rc1
-or later for downtimes. Against an open-source or older server these return a
+or later for downtimes, and v1.2.0 or later for everything else marked §. Some
+also need a server feature switched on: incident integrations need
+`O2_INCIDENTS_ENABLED=true` and fleet resources `O2_FLEET_ENABLED=true`, while
+on-call (`O2_ONCALL_ENABLED`) and alert calibration are on by default. Against
+an open-source or older server, or with the feature off, these return a
 diagnostic saying so.
 
 ‡ Requires the server to run with `ZO_SYNTHETICS_ENABLED=true`. The routes are
@@ -243,6 +271,7 @@ Full reference and guides are on the
 - [Roles and groups](https://registry.terraform.io/providers/openobserve/openobserve/latest/docs/guides/rbac)
 - [Pipelines](https://registry.terraform.io/providers/openobserve/openobserve/latest/docs/guides/pipelines): functions, destinations, and the order they have to be created in
 - [Synthetic monitoring](https://registry.terraform.io/providers/openobserve/openobserve/latest/docs/guides/synthetics): check types, the check budget, and browser journeys
+- [On-call](https://registry.terraform.io/providers/openobserve/openobserve/latest/docs/guides/oncall): teams, schedules, escalation policies, and routing alerts to them
 - [Ingestion tokens](https://registry.terraform.io/providers/openobserve/openobserve/latest/docs/guides/ingestion-tokens): issuing and revoking collector credentials
 
 ## Import
