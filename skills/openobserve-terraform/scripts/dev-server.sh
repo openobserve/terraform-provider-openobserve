@@ -5,6 +5,10 @@
 # lifecycle at the bottom of this file is what actually catches problems.
 #
 #   ./dev-server.sh start     start the container and print the exports
+#
+# OO_DEV_EDITION=enterprise starts OpenObserve Enterprise v1.2.0 instead, with
+# synthetics and incident integrations switched on (on-call, fleet and alert
+# calibration are on by default), for the resources that need Enterprise.
 #   ./dev-server.sh stop      stop and remove it, discarding all data
 #   ./dev-server.sh env       print the exports for an already-running instance
 #
@@ -14,7 +18,14 @@ NAME="${OO_DEV_NAME:-oo-tf-dev}"
 PORT="${OO_DEV_PORT:-5080}"
 EMAIL="${OO_DEV_EMAIL:-root@example.com}"
 PASSWORD="${OO_DEV_PASSWORD:-Complexpass#123}"
-IMAGE="${OO_DEV_IMAGE:-openobserve/openobserve:latest}"
+EDITION="${OO_DEV_EDITION:-oss}"
+EXTRA=()
+if [[ "$EDITION" == "enterprise" ]]; then
+  IMAGE="${OO_DEV_IMAGE:-o2cr.ai/openobserve/openobserve-enterprise:v1.2.0}"
+  EXTRA=(-e ZO_SYNTHETICS_ENABLED=true -e O2_INCIDENTS_ENABLED=true)
+else
+  IMAGE="${OO_DEV_IMAGE:-openobserve/openobserve:latest}"
+fi
 
 print_env() {
   cat <<EOF
@@ -36,6 +47,7 @@ case "${1:-start}" in
       -p "${PORT}:5080" \
       -e ZO_ROOT_USER_EMAIL="$EMAIL" \
       -e ZO_ROOT_USER_PASSWORD="$PASSWORD" \
+      ${EXTRA[@]+"${EXTRA[@]}"} \
       "$IMAGE" >/dev/null
 
     printf 'waiting for OpenObserve'
@@ -93,7 +105,8 @@ esac
 # composite writes serialize on a per-organization graph lock and otherwise
 # return composite_graph_lock_unavailable.
 #
-# Enterprise features (roles, groups) need a different image and:
+# Enterprise features need OO_DEV_EDITION=enterprise (see the top of this
+# file). Roles and groups additionally need OpenFGA:
 #   -e ZO_OPENFGA_ENABLED=true
 # Without it those resources return a diagnostic saying the feature is
 # unavailable, which is the expected behaviour on open source.

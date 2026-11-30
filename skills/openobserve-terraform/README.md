@@ -34,11 +34,18 @@ openobserve-terraform/
 ├── references/
 │   ├── streams-and-folders.md    streams, retention, partitioning, folders, orgs
 │   ├── dashboards.md             panel JSON, casing, filters, chart bindings
-│   ├── alerts.md                 all four query types, thresholds, per-group
+│   ├── alerts.md                 all four query types, thresholds, per-group, recovery
 │   ├── composite-alerts.md       boolean expressions over other alerts
+│   ├── anomaly-alerts.md         alerts on values that leave a trained band
+│   ├── downtimes.md              maintenance windows, targets, SLO correction
 │   ├── slos.md                   indicators, error budgets, burn-rate alerts
+│   ├── oncall.md                 teams, schedules, escalation, routing, integrations
 │   ├── pipelines.md              pipelines, VRL functions, pipeline destinations
 │   ├── synthetics.md             check types, the check budget, browser journeys
+│   ├── status-pages-and-reports.md  status pages, scheduled reports, saved views
+│   ├── data-protection.md        regex redaction patterns, associations, cipher keys
+│   ├── fleet.md                  OpenTelemetry collector fleets, configs, tokens
+│   ├── org-settings.md           org settings, password policy, alert calibration
 │   ├── ingestion-tokens.md       collector credentials, and why they never delete
 │   ├── iam.md                    users, service accounts, roles, groups
 │   ├── import-and-drift.md       adoption, reconciliation, plans that will not settle
@@ -50,6 +57,10 @@ openobserve-terraform/
 │   ├── composite-alerts/         AND, NOT, nesting, and inspection
 │   ├── slos/                     all three indicators, both alert kinds
 │   ├── synthetics/               HTTP, TLS and browser checks with notification
+│   ├── downtimes/                one-time and recurring maintenance windows
+│   ├── oncall/                   a complete on-call team, paged by an alert
+│   ├── status-pages/             a status page built from a synthetic check
+│   ├── data-protection/          redacting a field and a local cipher key
 │   └── alert-library/            install the community library from its manifest
 └── scripts/
     └── dev-server.sh             throwaway OpenObserve for verification
@@ -78,7 +89,7 @@ version.
 
 ## Keeping it current
 
-The reference files describe provider 1.3.0. When the provider adds a resource
+The reference files describe provider 1.8.0. When the provider adds a resource
 or an attribute:
 
 1. Update the inventory table in `SKILL.md`.
