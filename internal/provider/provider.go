@@ -122,6 +122,7 @@ func (p *OpenObserveProvider) Resources(_ context.Context) []func() resource.Res
 		NewSloResource,
 		NewAnomalyAlertResource,
 		NewDowntimeResource,
+		NewOncallScheduleResource,
 		NewFunctionResource,
 		NewPipelineDestinationResource,
 		NewPipelineResource,
@@ -166,6 +167,7 @@ func (p *OpenObserveProvider) DataSources(_ context.Context) []func() datasource
 		NewSyntheticLocationsDataSource,
 		NewIngestionTokensDataSource,
 		NewRumTokenDataSource,
+		NewOncallSchedulePresetsDataSource,
 	}
 }
 
