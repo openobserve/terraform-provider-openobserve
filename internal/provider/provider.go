@@ -127,6 +127,11 @@ func (p *OpenObserveProvider) Resources(_ context.Context) []func() resource.Res
 		NewPipelineResource,
 		NewIngestionTokenResource,
 		NewSyntheticResource,
+		NewOncallTeamResource,
+		NewOncallTeamMemberResource,
+		NewOncallRoutingConfigResource,
+		NewOncallOwnershipRuleResource,
+		NewOncallTeamChannelResource,
 	}
 }
 
@@ -166,6 +171,8 @@ func (p *OpenObserveProvider) DataSources(_ context.Context) []func() datasource
 		NewSyntheticLocationsDataSource,
 		NewIngestionTokensDataSource,
 		NewRumTokenDataSource,
+		NewOncallTeamDataSource,
+		NewOncallTeamsDataSource,
 	}
 }
 
