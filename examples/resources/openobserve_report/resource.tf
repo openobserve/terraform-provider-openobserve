@@ -59,7 +59,7 @@ resource "openobserve_report" "warm_cache" {
 
   frequency {
     type = "cron"
-    cron = "0 0 7 * * 1-5"
+    cron = "0 0 7 * * MON-FRI"
   }
 
   dashboard {

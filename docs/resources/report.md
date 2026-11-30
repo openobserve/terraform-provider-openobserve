@@ -80,7 +80,7 @@ resource "openobserve_report" "warm_cache" {
 
   frequency {
     type = "cron"
-    cron = "0 0 7 * * 1-5"
+    cron = "0 0 7 * * MON-FRI"
   }
 
   dashboard {
@@ -101,7 +101,7 @@ resource "openobserve_report" "warm_cache" {
 ### Required
 
 - `name` (String) Report name, unique within the folder. It cannot contain spaces, `/`, `:`, `#`, `?`, `&`, `%` or quotes. Renaming updates the report in place.
-- `start` (String) When the schedule starts, as an RFC 3339 timestamp such as `2026-12-01T09:00:00Z`. For every frequency but `cron`, the first run is at `start` and later runs follow every `interval` units after each run. A `start` in the past runs the report right after each apply that changes it.
+- `start` (String) When the schedule starts, as an RFC 3339 timestamp such as `2026-12-01T09:00:00Z`. For every frequency but `cron`, the first run is at `start` and each later run `interval` units after the one before. A `start` in the past runs the report right after each apply that changes it.
 
 ### Optional
 
@@ -163,8 +163,8 @@ Optional:
 
 Optional:
 
-- `align_time` (Boolean) Round each next run down to a multiple of the interval in `timezone`, so runs stay on the hour, day or week boundary instead of drifting with how long each run took. Ignored for `cron`. Defaults to `true`, the server's default.
-- `cron` (String) For `type = "cron"` only, and required there: a cron expression with a seconds field, such as `0 0 9 * * 1` (09:00 every Monday), read in `timezone`. The seconds field must not start with `*`, which the server replaces with the current second.
+- `align_time` (Boolean) Round each next run down to a whole multiple of the interval in `timezone`, so runs fall on hour, day or week boundaries. Ignored for `cron`. Defaults to `true`, the server's default.
+- `cron` (String) For `type = "cron"` only, and required there: a cron expression with a seconds field, such as `0 0 9 * * MON` (09:00 every Monday), read in `timezone`. In a numeric day of week 1 is Sunday, so prefer the names `SUN` to `SAT`. The seconds field must not start with `*`, which the server replaces with the current second.
 - `interval` (Number) Run every `interval` hours, days, weeks or months. Defaults to 1. The server stores 0 for `once` and `cron`, where it must not be set.
 - `type` (String) `once`, `hours`, `days`, `weeks`, `months` (counted as 30 days) or `cron`. Required.
 

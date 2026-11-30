@@ -14,7 +14,9 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
@@ -142,6 +144,9 @@ func (f *fakeReports) serve(w http.ResponseWriter, r *http.Request) {
 			_ = json.NewEncoder(w).Encode(out)
 		case http.MethodPut:
 			f.lastPut = body
+			if folder := r.URL.Query().Get("folder"); folder != "" {
+				f.folders[id] = folder
+			}
 			f.rows[id] = f.store(body)
 			_, _ = w.Write([]byte(`{"code":200,"message":"Report updated"}`))
 		case http.MethodDelete:
@@ -712,5 +717,34 @@ func TestCheckReportCron(t *testing.T) {
 		if err := checkReportCron(cron); (err == nil) != ok {
 			t.Errorf("%q: err %v, want ok %v", cron, err, ok)
 		}
+	}
+}
+
+func TestReportNameValidator(t *testing.T) {
+	t.Parallel()
+	for name, ok := range map[string]bool{
+		"weekly-report_1": true, "weekly report": false, "a/b": false, "a:b": false, "it's": false,
+		"a\u00a0b": false, "50%": false, "": false,
+	} {
+		resp := &validator.StringResponse{}
+		reportNameValidator{}.ValidateString(context.Background(),
+			validator.StringRequest{Path: path.Root("name"), ConfigValue: types.StringValue(name)}, resp)
+		if resp.Diagnostics.HasError() == ok {
+			t.Errorf("%q: error %v, want ok %v", name, resp.Diagnostics.HasError(), ok)
+		}
+	}
+}
+
+// A recipient the server holds twice reads back once.
+func TestReportReadDeduplicatesEmails(t *testing.T) {
+	t.Parallel()
+	var diags diag.Diagnostics
+	m := ReportResourceModel{Dashboards: types.ListNull(reportDashboardObjType)}
+	applyReportToModel(context.Background(), &ReportAPI{
+		Name: "r", Frequency: ReportFrequencyAPI{Type: "weeks", Interval: 1},
+		Destinations: []ReportDestinationAPI{{Email: "a@example.com"}, {Email: "a@example.com"}},
+	}, &m, &diags)
+	if diags.HasError() || len(m.Emails.Elements()) != 1 {
+		t.Errorf("emails %v, diags %v", m.Emails, diags)
 	}
 }

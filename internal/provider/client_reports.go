@@ -248,16 +248,14 @@ func (c *Client) GetReport(ctx context.Context, orgID, id string) (*ReportAPI, e
 	return &out, nil
 }
 
-// UpdateReport replaces a report's definition. The folder is not changed;
-// MoveReport does that.
-func (c *Client) UpdateReport(ctx context.Context, orgID, id string, req ReportAPI) error {
-	return c.do(ctx, http.MethodPut, reportPath(orgID, id), req)
-}
-
-// MoveReport moves a report into another reports folder.
-func (c *Client) MoveReport(ctx context.Context, orgID, id, dstFolderID string) error {
-	body := map[string]any{"report_ids": []string{id}, "dst_folder_id": dstFolderID}
-	return c.do(ctx, http.MethodPatch, reportsPath(orgID)+"/move", body)
+// UpdateReport replaces a report's definition and, when dstFolderID is set,
+// moves it into that reports folder in the same call.
+func (c *Client) UpdateReport(ctx context.Context, orgID, id, dstFolderID string, req ReportAPI) error {
+	p := reportPath(orgID, id)
+	if dstFolderID != "" {
+		p += "?folder=" + url.QueryEscape(dstFolderID)
+	}
+	return c.do(ctx, http.MethodPut, p, req)
 }
 
 // DeleteReport removes a report. A missing one is not an error.

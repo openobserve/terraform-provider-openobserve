@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
@@ -43,10 +44,7 @@ const (
 
 var (
 	reportFrequencyTypes = []string{"once", "hours", "days", "weeks", "months", "cron"}
-	// reportNameRE refuses what the server refuses in a name: the characters
-	// OpenFGA cannot carry (`:#?'"%&` and whitespace) and `/`.
-	reportNameRE  = regexp.MustCompile(`^[^:#?\s'"%&/]+$`)
-	reportEmailRE = regexp.MustCompile(`^[^@\s]+@[^@\s]+$`)
+	reportEmailRE        = regexp.MustCompile(`^[^@\s]+@[^@\s]+$`)
 
 	reportVariableAttrTy = map[string]attr.Type{
 		"key":   types.StringType,
@@ -181,8 +179,7 @@ func (r *ReportResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Required: true,
 				Description: "Report name, unique within the folder. It cannot contain spaces, `/`, `:`, `#`, `?`, " +
 					"`&`, `%` or quotes. Renaming updates the report in place.",
-				Validators: []validator.String{stringvalidator.RegexMatches(reportNameRE,
-					"must not be empty, nor contain whitespace, '/', ':', '#', '?', '&', '%' or quotes")},
+				Validators: []validator.String{reportNameValidator{}},
 			},
 			"title": schema.StringAttribute{
 				Optional:    true,
@@ -218,9 +215,9 @@ func (r *ReportResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			"start": schema.StringAttribute{
 				Required: true,
 				Description: "When the schedule starts, as an RFC 3339 timestamp such as `2026-12-01T09:00:00Z`. " +
-					"For every frequency but `cron`, the first run is at `start` and later runs follow every " +
-					"`interval` units after each run. A `start` in the past runs the report right after each " +
-					"apply that changes it.",
+					"For every frequency but `cron`, the first run is at `start` and each later run `interval` " +
+					"units after the one before. A `start` in the past runs the report right after each apply " +
+					"that changes it.",
 				Validators: []validator.String{rfc3339Validator{}},
 			},
 			"timezone": schema.StringAttribute{
@@ -272,12 +269,13 @@ func (r *ReportResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 						Computed: true,
 						Description: "Run every `interval` hours, days, weeks or months. Defaults to 1. The server " +
 							"stores 0 for `once` and `cron`, where it must not be set.",
-						Validators: []validator.Int64{int64validator.AtLeast(1)},
+						Validators: []validator.Int64{int64validator.Between(1, 1<<32-1)},
 					},
 					"cron": schema.StringAttribute{
 						Optional: true,
 						Description: "For `type = \"cron\"` only, and required there: a cron expression with a " +
-							"seconds field, such as `0 0 9 * * 1` (09:00 every Monday), read in `timezone`. The " +
+							"seconds field, such as `0 0 9 * * MON` (09:00 every Monday), read in `timezone`. In a " +
+							"numeric day of week 1 is Sunday, so prefer the names `SUN` to `SAT`. The " +
 							"seconds field must not start with `*`, which the server replaces with the current " +
 							"second.",
 					},
@@ -285,9 +283,9 @@ func (r *ReportResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 						Optional: true,
 						Computed: true,
 						Default:  booldefault.StaticBool(true),
-						Description: "Round each next run down to a multiple of the interval in `timezone`, so runs " +
-							"stay on the hour, day or week boundary instead of drifting with how long each run " +
-							"took. Ignored for `cron`. Defaults to `true`, the server's default.",
+						Description: "Round each next run down to a whole multiple of the interval in `timezone`, so " +
+							"runs fall on hour, day or week boundaries. Ignored for `cron`. Defaults to `true`, the " +
+							"server's default.",
 					},
 				},
 			},
@@ -451,18 +449,16 @@ func validateReportConfig(ctx context.Context, config *ReportResourceModel, diag
 			diags.AddAttributeError(p.AtName("period"), "Empty period",
 				"Set `period` to a relative period such as `1w`, or remove it.")
 		}
-		if d.AttachmentWidth.IsUnknown() || d.AttachmentHeight.IsUnknown() {
-			continue
-		}
-		if d.AttachmentWidth.IsNull() != d.AttachmentHeight.IsNull() {
-			diags.AddAttributeError(p, "Incomplete attachment dimensions",
-				"Set `attachment_width` and `attachment_height` together, or neither.")
-		}
 		if knownAndSet(d.EmailAttachmentType) && d.EmailAttachmentType.ValueString() == "inline" &&
 			(d.ReportType.IsNull() || (knownAndSet(d.ReportType) && d.ReportType.ValueString() == "pdf")) {
 			diags.AddAttributeError(p.AtName("email_attachment_type"), "A PDF cannot be inline",
 				"`email_attachment_type = \"inline\"` needs `report_type = \"png\"` or `\"csv\"`; a PDF report "+
 					"is always attached.")
+		}
+		if !d.AttachmentWidth.IsUnknown() && !d.AttachmentHeight.IsUnknown() &&
+			d.AttachmentWidth.IsNull() != d.AttachmentHeight.IsNull() {
+			diags.AddAttributeError(p, "Incomplete attachment dimensions",
+				"Set `attachment_width` and `attachment_height` together, or neither.")
 		}
 	}
 }
@@ -486,7 +482,7 @@ func validateReportFrequency(f *ReportFrequencyModel, diags *diag.Diagnostics) {
 	if typ == "cron" {
 		if f.Cron.IsNull() {
 			diags.AddAttributeError(root.AtName("cron"), "Missing cron",
-				"A `cron` frequency needs `cron`, an expression with a seconds field such as `0 0 9 * * 1`.")
+				"A `cron` frequency needs `cron`, an expression with a seconds field such as `0 0 9 * * MON`.")
 		} else if knownAndSet(f.Cron) {
 			if err := checkReportCron(f.Cron.ValueString()); err != nil {
 				diags.AddAttributeError(root.AtName("cron"), "Invalid cron", err.Error())
@@ -513,7 +509,7 @@ func checkReportCron(cron string) error {
 	fields := strings.Fields(cron)
 	if len(fields) != 6 && len(fields) != 7 {
 		return fmt.Errorf("%q has %d fields. The server needs six or seven: seconds, minutes, hours, day of "+
-			"month, month, day of week and an optional year, such as `0 0 9 * * 1`", cron, len(fields))
+			"month, month, day of week and an optional year, such as `0 0 9 * * MON`", cron, len(fields))
 	}
 	if strings.HasPrefix(fields[0], "*") {
 		return fmt.Errorf("%q starts with `*` in the seconds field, which the server replaces with the "+
@@ -611,8 +607,10 @@ func (r *ReportResource) Create(ctx context.Context, req resource.CreateRequest,
 	}
 	id, err := r.client.FindReportIDByName(ctx, org, folder, body.Name)
 	if err != nil || id == "" {
-		detail := fmt.Sprintf("OpenObserve saved report %q in folder %q but returns no ID on create, and looking "+
-			"it up by name found nothing. Import it with `terraform import`.", body.Name, folder)
+		detail := fmt.Sprintf("OpenObserve created report %q in folder %q, but it returns no ID on create and the "+
+			"report list does not show it, so Terraform cannot track it. On Enterprise the list shows only "+
+			"reports the provider's user may list by name. Delete the report in the UI before applying again, "+
+			"or grant the user access to list reports and import it with `terraform import`.", body.Name, folder)
 		if err != nil {
 			detail += "\n\n" + err.Error()
 		}
@@ -713,7 +711,12 @@ func (r *ReportResource) Update(ctx context.Context, req resource.UpdateRequest,
 		}
 	}
 
-	if err := r.client.UpdateReport(ctx, org, id, body); err != nil {
+	// The update moves the report too, in the same call, when given a folder.
+	moveTo := ""
+	if moving {
+		moveTo = folder
+	}
+	if err := r.client.UpdateReport(ctx, org, id, moveTo, body); err != nil {
 		if isReportNotFound(err) {
 			resp.Diagnostics.AddError("Report not found",
 				fmt.Sprintf("Report %q was deleted from org %q outside Terraform. Run `terraform apply` again to "+
@@ -724,14 +727,6 @@ func (r *ReportResource) Update(ctx context.Context, req resource.UpdateRequest,
 		resp.Diagnostics.AddError(summary, detail)
 		return
 	}
-	if moving {
-		if err := r.client.MoveReport(ctx, org, id, folder); err != nil {
-			summary, detail := reportErrorDiag("moving", err)
-			resp.Diagnostics.AddError(summary, detail)
-			return
-		}
-	}
-
 	plan.OrgID = types.StringValue(org)
 	plan.ReportID = types.StringValue(id)
 	plan.ID = types.StringValue(reportResourceID(org, id))
@@ -921,9 +916,14 @@ func applyReportToModel(ctx context.Context, rep *ReportAPI, m *ReportResourceMo
 
 	m.Emails = types.SetNull(types.StringType)
 	if len(rep.Destinations) > 0 {
+		// The server keeps a repeated recipient; a set holds it once.
 		emails := make([]string, 0, len(rep.Destinations))
+		seen := map[string]bool{}
 		for _, d := range rep.Destinations {
-			emails = append(emails, d.Email)
+			if !seen[d.Email] {
+				seen[d.Email] = true
+				emails = append(emails, d.Email)
+			}
 		}
 		m.Emails = setFromStrings(ctx, emails, diags)
 	}
@@ -1010,4 +1010,32 @@ func orderReportDashboards(server []ReportDashboardAPI, prior []ReportDashboardM
 		}
 	})
 	return out
+}
+
+// reportNameValidator refuses what the server refuses in a name: whitespace
+// (Unicode, as the server's pattern matches it), `/`, and the characters
+// OpenFGA cannot carry, `:#?'"%&`.
+type reportNameValidator struct{}
+
+func (reportNameValidator) Description(context.Context) string {
+	return "must not be empty, nor contain whitespace, '/', ':', '#', '?', '&', '%' or quotes"
+}
+
+func (v reportNameValidator) MarkdownDescription(ctx context.Context) string {
+	return v.Description(ctx)
+}
+
+func (reportNameValidator) ValidateString(_ context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if !knownAndSet(req.ConfigValue) {
+		return
+	}
+	name := req.ConfigValue.ValueString()
+	bad := strings.IndexFunc(name, func(r rune) bool {
+		return unicode.IsSpace(r) || strings.ContainsRune(`/:#?'"%&`, r)
+	})
+	if name == "" || bad >= 0 {
+		resp.Diagnostics.AddAttributeError(req.Path, "Invalid report name",
+			fmt.Sprintf("%q: a report name cannot be empty, nor contain whitespace, '/', ':', '#', '?', '&', '%%' "+
+				"or quotes. Use '-' or '_' in place of spaces.", name))
+	}
 }

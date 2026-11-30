@@ -47,7 +47,7 @@ resource "openobserve_saved_view" "slow_traces" {
 
 ### Required
 
-- `data` (String) The view's content, as a JSON document; write it with `jsonencode()`. The server stores it as sent and does not check it. It is compared as JSON, so formatting and key order do not show as a diff.
+- `data` (String) The view's content, as a JSON document; write it with `jsonencode()`. The server stores it as sent and does not check it. A read keeps the configured text while the server holds the same JSON, so the server's formatting and key order do not show as a diff.
 - `name` (String) View name, unique among the organization's views of the same type, ignoring ASCII case. The server stores it as written.
 
 ### Optional

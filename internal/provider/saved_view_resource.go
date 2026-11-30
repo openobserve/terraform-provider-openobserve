@@ -96,8 +96,8 @@ func (r *SavedViewResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 			"data": schema.StringAttribute{
 				Required: true,
 				Description: "The view's content, as a JSON document; write it with `jsonencode()`. The server " +
-					"stores it as sent and does not check it. It is compared as JSON, so formatting and key " +
-					"order do not show as a diff.",
+					"stores it as sent and does not check it. A read keeps the configured text while the server " +
+					"holds the same JSON, so the server's formatting and key order do not show as a diff.",
 				Validators: []validator.String{savedViewJSONValidator{}},
 			},
 		},
