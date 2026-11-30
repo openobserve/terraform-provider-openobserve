@@ -415,23 +415,35 @@ func (c *Client) CreateFleetToken(ctx context.Context, orgID string, req fleetTo
 const fleetTokenPageSize = 1000
 
 // GetFleetToken finds a token in the org's token list, the only read the API
-// has. It returns (nil, nil) when absent.
+// has. It returns (nil, nil) when absent. The list is paged newest first, so
+// a token created during the scan shifts the pages; the scan then restarts.
 func (c *Client) GetFleetToken(ctx context.Context, orgID, id string) (*FleetTokenAPI, error) {
-	for offset := 0; ; offset += fleetTokenPageSize {
-		var out struct {
-			Total int             `json:"total"`
-			Items []FleetTokenAPI `json:"items"`
-		}
-		path := fmt.Sprintf("%s/tokens?offset=%d&limit=%d", fleetBasePath(orgID), offset, fleetTokenPageSize)
-		if err := c.doJSON(ctx, http.MethodGet, path, nil, &out); err != nil {
-			return nil, fleetUnsupportedOr(err)
-		}
-		for i := range out.Items {
-			if out.Items[i].ID == id {
-				return &out.Items[i], nil
+	for attempt := 0; ; attempt++ {
+		total := -1
+		shifted := false
+		for offset := 0; ; offset += fleetTokenPageSize {
+			var out struct {
+				Total int             `json:"total"`
+				Items []FleetTokenAPI `json:"items"`
+			}
+			path := fmt.Sprintf("%s/tokens?offset=%d&limit=%d", fleetBasePath(orgID), offset, fleetTokenPageSize)
+			if err := c.doJSON(ctx, http.MethodGet, path, nil, &out); err != nil {
+				return nil, fleetUnsupportedOr(err)
+			}
+			for i := range out.Items {
+				if out.Items[i].ID == id {
+					return &out.Items[i], nil
+				}
+			}
+			if total >= 0 && out.Total != total {
+				shifted = true
+			}
+			total = out.Total
+			if len(out.Items) == 0 || offset+len(out.Items) >= out.Total {
+				break
 			}
 		}
-		if len(out.Items) == 0 || offset+len(out.Items) >= out.Total {
+		if !shifted || attempt >= 2 {
 			return nil, nil
 		}
 	}

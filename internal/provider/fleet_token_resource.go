@@ -73,7 +73,8 @@ func (r *FleetTokenResource) Schema(_ context.Context, _ resource.SchemaRequest,
 			"A revoked token stays on the server, and keeps its name taken, until its fleet is deleted, " +
 			"which for the built-in `default` fleet is never. A " +
 			"replacement therefore needs a new `name`, which the plan checks. A token revoked outside " +
-			"Terraform is removed from state, and creating it again also needs a new `name`.\n\n" +
+			"Terraform is removed from state, and creating it again also needs a new `name`, as does " +
+			"`terraform apply -replace` or a tainted token, which the plan cannot check.\n\n" +
 			"The secret is in `token`, which is stored in state.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
@@ -174,13 +175,17 @@ func (r *FleetTokenResource) ModifyPlan(ctx context.Context, req resource.Modify
 		return
 	}
 	if plan.FleetID.IsUnknown() {
-		// Only deleting the old fleet frees the name, and whether this apply
-		// does that is not known here.
-		resp.Diagnostics.AddAttributeWarning(path.Root("name"), "Enrollment token may need a new name",
-			fmt.Sprintf("Enrollment token %q is replaced because its fleet is not known yet. The old token is "+
-				"revoked first, and its name stays taken unless its fleet %q is deleted in this apply, in "+
-				"which case creating the new token fails. Change `name` as well unless that fleet is being "+
-				"replaced.", state.Name.ValueString(), state.FleetID.ValueString()))
+		// Only deleting the old fleet frees the name. The default fleet is
+		// never deleted; whether another one is, is not known here.
+		msg := fmt.Sprintf("Enrollment token %q is replaced because its new fleet is not known yet. The old "+
+			"token is revoked first and keeps its name, so creating the new one fails unless its fleet %q "+
+			"is deleted in this apply. Change `name` as well, for example by adding a version suffix.",
+			state.Name.ValueString(), state.FleetID.ValueString())
+		if state.FleetID.ValueString() == fleetDefaultID {
+			resp.Diagnostics.AddAttributeError(path.Root("name"), "Replacing an enrollment token needs a new name", msg)
+		} else {
+			resp.Diagnostics.AddAttributeWarning(path.Root("name"), "Enrollment token may need a new name", msg)
+		}
 		return
 	}
 	var changed string

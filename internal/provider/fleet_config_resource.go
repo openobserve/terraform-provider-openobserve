@@ -72,7 +72,8 @@ func (r *FleetConfigResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"not deploy anything: a fleet runs a version only once a rollout to it is started in the Fleet UI " +
 			"or the API. The plan validates `yaml` with the server, which refuses a configuration without " +
 			"pipelines, with undefined components, with URL providers, or with a component the organization " +
-			"restricts (`openobserve_fleet_settings.restricted_components`).\n\n" +
+			"restricts (`openobserve_fleet_settings.restricted_components`); it checks against the " +
+			"restrictions in force at plan time, not ones the same apply changes.\n\n" +
 			"A version published outside Terraform shows as a change to `yaml`, which the next apply publishes " +
 			"again as a new version. The server's draft, which the UI's editor saves, is not managed. The " +
 			"server masks credentials in the YAML for a user without write access to `fleet_configs`, so " +
@@ -175,6 +176,10 @@ func (r *FleetConfigResource) ModifyPlan(ctx context.Context, req resource.Modif
 		return
 	}
 	org := resolveOrg(r.client, configOrg)
+	if !plan.OrgID.IsUnknown() && !plan.OrgID.IsNull() {
+		// An existing configuration stays in the org in state.
+		org = plan.OrgID.ValueString()
+	}
 	if org == "" {
 		return
 	}
@@ -217,7 +222,9 @@ func (r *FleetConfigResource) Create(ctx context.Context, req resource.CreateReq
 		if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusConflict {
 			summary = "Fleet configuration already exists"
 			detail = fmt.Sprintf("Organization %q already has a fleet configuration %q. Choose another "+
-				"`config_id`, or import the existing one with `terraform import`.\n\n%s", org, id, err.Error())
+				"`config_id`, or import the existing one with `terraform import`. A replacement under "+
+				"`create_before_destroy` also collides with the configuration it replaces, since the id is "+
+				"user-chosen; remove that lifecycle setting.\n\n%s", org, id, err.Error())
 		}
 		resp.Diagnostics.AddError(summary, detail)
 		return

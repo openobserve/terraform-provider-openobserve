@@ -822,6 +822,20 @@ func TestFleetTokenModifyPlanNeedsNewName(t *testing.T) {
 	state.ID, state.TokenID, state.OrgID = types.StringValue("default/t"), types.StringValue("t"), types.StringValue("default")
 	state.Token, state.Prefix, state.ExpiresAt, state.Uses = types.StringValue("s"), types.StringValue("p"),
 		types.StringValue("2027-01-01T00:00:00Z"), i64(0)
+	state.FleetID = types.StringValue("f1")
+
+	// Out of the default fleet, which is never deleted, it is an error.
+	fromDefault := state
+	fromDefault.FleetID = types.StringValue(fleetDefaultID)
+	plan := fromDefault
+	plan.FleetID = types.StringUnknown()
+	p, s := tfValue(t, r, plan), tfValue(t, r, fromDefault)
+	resp := &resource.ModifyPlanResponse{Plan: tfsdk.Plan(p)}
+	r.ModifyPlan(context.Background(), resource.ModifyPlanRequest{Plan: tfsdk.Plan(p), State: s, Config: tfsdk.Config(p)}, resp)
+	if !resp.Diagnostics.HasError() {
+		t.Errorf("moving out of the default fleet into an unknown one must be an error: %v", resp.Diagnostics)
+	}
+
 	cases := map[string]struct {
 		change  func(*FleetTokenResourceModel)
 		wantErr bool
