@@ -145,6 +145,10 @@ func (p *OpenObserveProvider) Resources(_ context.Context) []func() resource.Res
 		NewCipherKeyResource,
 		NewReportResource,
 		NewSavedViewResource,
+		NewIncidentIntegrationResource,
+		NewAlertCalibrationConfigResource,
+		NewPasswordPolicyResource,
+		NewOrgSettingsResource,
 	}
 }
 
