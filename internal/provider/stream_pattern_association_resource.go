@@ -287,8 +287,15 @@ func (r *StreamPatternAssociationResource) Create(ctx context.Context, req resou
 		return
 	}
 	plan.ID = types.StringValue(id)
-	r.refresh(ctx, org, &plan, &resp.Diagnostics)
+	found := r.refresh(ctx, org, &plan, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
+		if found {
+			// The association exists with the planned values, though the
+			// node that answered does not show them yet. Record it, so
+			// Terraform marks it tainted and replaces it, rather than
+			// leaving it on the server untracked.
+			resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+		}
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
@@ -298,15 +305,16 @@ func (r *StreamPatternAssociationResource) Create(ctx context.Context, req resou
 // planned policy and apply_at. An association the server accepted but does
 // not report is an error: an open-source server accepts the settings update
 // and ignores pattern associations. So is one that keeps another policy or
-// apply_at for the whole wait.
-func (r *StreamPatternAssociationResource) refresh(ctx context.Context, org string, m *StreamPatternAssociationResourceModel, diags *diag.Diagnostics) {
+// apply_at for the whole wait; found then reports that the association
+// exists, and m keeps the planned values.
+func (r *StreamPatternAssociationResource) refresh(ctx context.Context, org string, m *StreamPatternAssociationResourceModel, diags *diag.Diagnostics) (found bool) {
 	policy, applyAt := m.Policy.ValueString(), m.ApplyAt.ValueString()
 	matches := func(a *PatternAssociationAPI) bool { return a.Policy == policy && a.ApplyAt == applyAt }
 	got, _, err := r.lookupSettled(ctx, org, m, regexPatternSettle, matches)
 	if err != nil {
 		summary, detail := regexPatternErrorDiag("reading", "stream pattern association", err)
 		diags.AddError(summary, detail)
-		return
+		return false
 	}
 	if got == nil {
 		diags.AddError("Pattern association not kept by the server",
@@ -314,18 +322,20 @@ func (r *StreamPatternAssociationResource) refresh(ctx context.Context, org stri
 				"stream does not report it. Pattern associations need OpenObserve Enterprise; an open-source "+
 				"server accepts the settings update and ignores them.",
 				m.PatternID.ValueString(), m.Field.ValueString(), m.streamLabel()))
-		return
+		return false
 	}
 	if !matches(got) {
-		diags.AddError("Pattern association not updated on the server",
+		m.PatternName = types.StringValue(got.PatternName)
+		diags.AddError("Pattern association does not read back as planned",
 			fmt.Sprintf("OpenObserve accepted policy %s, %s for pattern %q on field %q of the %s, but after "+
 				"waiting %s it still reports policy %s, %s. On a cluster, the node that answered has not "+
 				"applied the change yet; run `terraform apply` again once the cluster has caught up.",
 				policy, applyAt, m.PatternID.ValueString(), m.Field.ValueString(), m.streamLabel(),
 				regexPatternSettle, got.Policy, got.ApplyAt))
-		return
+		return true
 	}
 	applyPatternAssociationToModel(got, m)
+	return true
 }
 
 func applyPatternAssociationToModel(a *PatternAssociationAPI, m *StreamPatternAssociationResourceModel) {
