@@ -375,17 +375,6 @@ func validateOncallSchedule(ctx context.Context, config *OncallScheduleResourceM
 	}
 }
 
-// oncallASCIILower lowercases ASCII letters only, as the server's
-// to_ascii_lowercase does when it compares rotation ids and members.
-func oncallASCIILower(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r >= 'A' && r <= 'Z' {
-			return r + ('a' - 'A')
-		}
-		return r
-	}, s)
-}
-
 // oncallRuleSpec is a shift rule's precedence inputs, when all are known.
 type oncallRuleSpec struct {
 	name         string
