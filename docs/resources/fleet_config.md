@@ -6,7 +6,7 @@ description: |-
   Manages an OpenTelemetry collector configuration for fleet management, and publishes its versions.
   Requires OpenObserve Enterprise v1.2.0 or later with fleet management enabled (O2_FLEET_ENABLED=true). An open-source or older server is refused with a diagnostic saying so.
   Published versions are immutable. Creating the resource publishes yaml as version 1, and every change to yaml publishes it as the next version; latest_version is its number. Publishing does not deploy anything: a fleet runs a version only once a rollout to it is started in the Fleet UI or the API. The plan validates yaml with the server, which refuses a configuration without pipelines, with undefined components, with URL providers, or with a component the organization restricts (openobserve_fleet_settings.restricted_components).
-  A version published outside Terraform shows as a change to yaml, which the next apply publishes again as a new version. The server's draft, which the UI's editor saves, is not managed.
+  A version published outside Terraform shows as a change to yaml, which the next apply publishes again as a new version. The server's draft, which the UI's editor saves, is not managed. The server masks credentials in the YAML for a user without write access to fleet_configs, so the provider's user needs it, or plans show a change to yaml.
   The server refuses to delete a configuration that a fleet runs or is rolling out, or that a collector is assigned.
 ---
 
@@ -18,7 +18,7 @@ Manages an OpenTelemetry collector configuration for fleet management, and publi
 
 Published versions are immutable. Creating the resource publishes `yaml` as version 1, and every change to `yaml` publishes it as the next version; `latest_version` is its number. Publishing does not deploy anything: a fleet runs a version only once a rollout to it is started in the Fleet UI or the API. The plan validates `yaml` with the server, which refuses a configuration without pipelines, with undefined components, with URL providers, or with a component the organization restricts (`openobserve_fleet_settings.restricted_components`).
 
-A version published outside Terraform shows as a change to `yaml`, which the next apply publishes again as a new version. The server's draft, which the UI's editor saves, is not managed.
+A version published outside Terraform shows as a change to `yaml`, which the next apply publishes again as a new version. The server's draft, which the UI's editor saves, is not managed. The server masks credentials in the YAML for a user without write access to `fleet_configs`, so the provider's user needs it, or plans show a change to `yaml`.
 
 The server refuses to delete a configuration that a fleet runs or is rolling out, or that a collector is assigned.
 

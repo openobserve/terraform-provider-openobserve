@@ -70,7 +70,8 @@ func (r *FleetTokenResource) Schema(_ context.Context, _ resource.SchemaRequest,
 			"(`O2_FLEET_ENABLED=true`).** An open-source or older server is refused with a diagnostic saying so.\n\n" +
 			"The server cannot change or delete a token, only revoke it, so every argument replaces the token " +
 			"and destroying it revokes it, which also disconnects the collectors that enrolled with it.\n\n" +
-			"A revoked token stays on the server, and keeps its name taken, until its fleet is deleted. A " +
+			"A revoked token stays on the server, and keeps its name taken, until its fleet is deleted, " +
+			"which for the built-in `default` fleet is never. A " +
 			"replacement therefore needs a new `name`, which the plan checks. A token revoked outside " +
 			"Terraform is removed from state, and creating it again also needs a new `name`.\n\n" +
 			"The secret is in `token`, which is stored in state.",
@@ -101,7 +102,7 @@ func (r *FleetTokenResource) Schema(_ context.Context, _ resource.SchemaRequest,
 				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
 				Validators: []validator.String{
 					trimmedStringValidator{},
-					stringvalidator.LengthAtMost(fleetTokenMaxNameLen),
+					stringvalidator.UTF8LengthAtMost(fleetTokenMaxNameLen),
 				},
 			},
 			"fleet_id": schema.StringAttribute{
@@ -157,8 +158,8 @@ func (r *FleetTokenResource) Schema(_ context.Context, _ resource.SchemaRequest,
 // ModifyPlan refuses a replacement that keeps the name. The replacement
 // revokes the old token first, and a revoked token keeps its name taken, so
 // creating the new one would fail after its collectors were already cut off.
-// A token whose fleet is replaced too is exempt: deleting the fleet deletes
-// its revoked tokens, which frees the name.
+// When the fleet is not known yet it only warns: deleting the old fleet in
+// the same apply deletes its revoked tokens, which frees the name.
 func (r *FleetTokenResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
 	if req.Plan.Raw.IsNull() || req.State.Raw.IsNull() {
 		return
@@ -169,7 +170,17 @@ func (r *FleetTokenResource) ModifyPlan(ctx context.Context, req resource.Modify
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if !plan.Name.Equal(state.Name) || !plan.OrgID.Equal(state.OrgID) || plan.FleetID.IsUnknown() {
+	if !plan.Name.Equal(state.Name) || !plan.OrgID.Equal(state.OrgID) {
+		return
+	}
+	if plan.FleetID.IsUnknown() {
+		// Only deleting the old fleet frees the name, and whether this apply
+		// does that is not known here.
+		resp.Diagnostics.AddAttributeWarning(path.Root("name"), "Enrollment token may need a new name",
+			fmt.Sprintf("Enrollment token %q is replaced because its fleet is not known yet. The old token is "+
+				"revoked first, and its name stays taken unless its fleet %q is deleted in this apply, in "+
+				"which case creating the new token fails. Change `name` as well unless that fleet is being "+
+				"replaced.", state.Name.ValueString(), state.FleetID.ValueString()))
 		return
 	}
 	var changed string

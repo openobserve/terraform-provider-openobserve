@@ -5,7 +5,7 @@ subcategory: ""
 description: |-
   Manages a fleet: a group of OpenTelemetry collectors that OpenObserve manages over OpAMP, with its own settings overrides. Collectors join a fleet by enrolling with an openobserve_fleet_token created for it.
   Requires OpenObserve Enterprise v1.2.0 or later with fleet management enabled (O2_FLEET_ENABLED=true). An open-source or older server is refused with a diagnostic saying so.
-  Every organization has a built-in fleet with the id default, which cannot be renamed or deleted, so it cannot be managed by this resource; its settings follow the organization's openobserve_fleet_settings.
+  Every organization has a built-in fleet with the id default, which cannot be renamed or deleted, so it cannot be managed by this resource.
   Which configuration version a fleet runs (its desired version) is changed by starting a rollout in the UI or the API, and is not managed by this resource.
   The server refuses to delete a fleet that still holds collectors or has enrollment tokens that are not revoked; destroying the openobserve_fleet_token resources first revokes them. Deleting a fleet also deletes its revoked tokens and its rollout history.
 ---
@@ -16,7 +16,7 @@ Manages a fleet: a group of OpenTelemetry collectors that OpenObserve manages ov
 
 **Requires OpenObserve Enterprise v1.2.0 or later with fleet management enabled (`O2_FLEET_ENABLED=true`).** An open-source or older server is refused with a diagnostic saying so.
 
-Every organization has a built-in fleet with the id `default`, which cannot be renamed or deleted, so it cannot be managed by this resource; its settings follow the organization's `openobserve_fleet_settings`.
+Every organization has a built-in fleet with the id `default`, which cannot be renamed or deleted, so it cannot be managed by this resource.
 
 Which configuration version a fleet runs (its desired version) is changed by starting a rollout in the UI or the API, and is not managed by this resource.
 
@@ -87,7 +87,7 @@ Optional:
 Required:
 
 - `observe_secs` (Number) How long to wait after a phase before measuring, in seconds, 0 to 86400.
-- `pass_percent` (Number) Share of healthy collectors, in percent, the phase needs to pass, 1 to 100.
+- `pass_percent` (Number) Share of the expected heartbeats, in percent, the phase's collectors must send during the window to pass, 1 to 100.
 - `window_secs` (Number) How long to measure for, in seconds, 30 to 86400.
 
 ## Import

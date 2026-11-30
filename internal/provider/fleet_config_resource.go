@@ -74,7 +74,9 @@ func (r *FleetConfigResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"pipelines, with undefined components, with URL providers, or with a component the organization " +
 			"restricts (`openobserve_fleet_settings.restricted_components`).\n\n" +
 			"A version published outside Terraform shows as a change to `yaml`, which the next apply publishes " +
-			"again as a new version. The server's draft, which the UI's editor saves, is not managed.\n\n" +
+			"again as a new version. The server's draft, which the UI's editor saves, is not managed. The " +
+			"server masks credentials in the YAML for a user without write access to `fleet_configs`, so " +
+			"the provider's user needs it, or plans show a change to `yaml`.\n\n" +
 			"The server refuses to delete a configuration that a fleet runs or is rolling out, or that a " +
 			"collector is assigned.",
 		Attributes: map[string]schema.Attribute{
@@ -111,7 +113,7 @@ func (r *FleetConfigResource) Schema(_ context.Context, _ resource.SchemaRequest
 				Description: "Description, at most 1024 characters. The server has no way to change it, so " +
 					"changing it replaces the configuration, which fails while a fleet uses it.",
 				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
-				Validators:    []validator.String{stringvalidator.LengthAtMost(fleetConfigMaxTextLen)},
+				Validators:    []validator.String{stringvalidator.UTF8LengthAtMost(fleetConfigMaxTextLen)},
 			},
 			"yaml": schema.StringAttribute{
 				Required: true,
@@ -124,7 +126,7 @@ func (r *FleetConfigResource) Schema(_ context.Context, _ resource.SchemaRequest
 				Description: "Message recorded on the version that an apply publishes, at most 1024 " +
 					"characters. Changing only the message publishes nothing; it is recorded with the next " +
 					"change to `yaml`. An import reads the latest version's message.",
-				Validators: []validator.String{stringvalidator.LengthAtMost(fleetConfigMaxTextLen)},
+				Validators: []validator.String{stringvalidator.UTF8LengthAtMost(fleetConfigMaxTextLen)},
 			},
 			"latest_version": schema.Int64Attribute{
 				Computed:      true,

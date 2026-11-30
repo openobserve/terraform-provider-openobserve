@@ -58,7 +58,8 @@ var fleetSettingBounds = []fleetSettingBound{
 var fleetGateBounds = []fleetSettingBound{
 	{"observe_secs", 0, 86400, 600, "How long to wait after a phase before measuring, in seconds"},
 	{"window_secs", 30, 86400, 300, "How long to measure for, in seconds"},
-	{"pass_percent", 1, 100, 95, "Share of healthy collectors, in percent, the phase needs to pass"},
+	{"pass_percent", 1, 100, 95,
+		"Share of the expected heartbeats, in percent, the phase's collectors must send during the window to pass"},
 }
 
 var (
@@ -230,8 +231,7 @@ func (r *FleetResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 			"**Requires OpenObserve Enterprise v1.2.0 or later with fleet management enabled " +
 			"(`O2_FLEET_ENABLED=true`).** An open-source or older server is refused with a diagnostic saying so.\n\n" +
 			"Every organization has a built-in fleet with the id `default`, which cannot be renamed or " +
-			"deleted, so it cannot be managed by this resource; its settings follow the organization's " +
-			"`openobserve_fleet_settings`.\n\n" +
+			"deleted, so it cannot be managed by this resource.\n\n" +
 			"Which configuration version a fleet runs (its desired version) is changed by starting a rollout " +
 			"in the UI or the API, and is not managed by this resource.\n\n" +
 			"The server refuses to delete a fleet that still holds collectors or has enrollment tokens that " +
@@ -263,7 +263,7 @@ func (r *FleetResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 					"in the organization. `default` is taken by the built-in fleet.",
 				Validators: []validator.String{
 					trimmedStringValidator{},
-					stringvalidator.LengthAtMost(fleetMaxNameLen),
+					stringvalidator.UTF8LengthAtMost(fleetMaxNameLen),
 					stringvalidator.NoneOf(fleetDefaultID),
 				},
 			},
@@ -425,7 +425,7 @@ func (r *FleetResource) ImportState(ctx context.Context, req resource.ImportStat
 	if id == fleetDefaultID {
 		resp.Diagnostics.AddError("The default fleet cannot be imported",
 			"The built-in `default` fleet cannot be renamed or deleted, so it is not managed by "+
-				"`openobserve_fleet`. Its settings follow `openobserve_fleet_settings.fleet_defaults`.")
+				"`openobserve_fleet`.")
 		return
 	}
 	f, err := r.client.GetFleet(ctx, org, id)

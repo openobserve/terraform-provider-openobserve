@@ -70,7 +70,7 @@ Optional:
 Required:
 
 - `observe_secs` (Number) How long to wait after a phase before measuring, in seconds, 0 to 86400.
-- `pass_percent` (Number) Share of healthy collectors, in percent, the phase needs to pass, 1 to 100.
+- `pass_percent` (Number) Share of the expected heartbeats, in percent, the phase's collectors must send during the window to pass, 1 to 100.
 - `window_secs` (Number) How long to measure for, in seconds, 30 to 86400.
 
 ## Import

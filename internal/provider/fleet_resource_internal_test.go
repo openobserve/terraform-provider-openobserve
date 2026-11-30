@@ -41,8 +41,9 @@ type fakeFleet struct {
 	settings map[string]any
 	nextID   int
 
-	// mode is "oss" for 403 Not Supported, "disabled" for 503 on writes,
-	// "old" for a plain-text 404 on every route.
+	// mode is "oss" for the plain-text 404 of a build without fleet routes,
+	// "notsupported" for a handler's 403 Not Supported, "disabled" for 503
+	// on writes.
 	mode            string
 	withholdSecrets bool
 }
@@ -117,10 +118,10 @@ func (f *fakeFleet) serve(w http.ResponseWriter, r *http.Request) {
 		f.bodies[key] = body
 	}
 	switch f.mode {
-	case "oss":
+	case "notsupported":
 		fakeFleetError(w, http.StatusForbidden, "Not Supported")
 		return
-	case "old":
+	case "oss":
 		w.WriteHeader(http.StatusNotFound)
 		return
 	case "disabled":
@@ -590,9 +591,9 @@ func TestFleetNameConflict(t *testing.T) {
 func TestFleetUnsupportedServers(t *testing.T) {
 	t.Parallel()
 	for mode, want := range map[string]string{
-		"oss":      "requires OpenObserve Enterprise",
-		"old":      "requires OpenObserve Enterprise",
-		"disabled": "disabled",
+		"oss":          "requires OpenObserve Enterprise",
+		"notsupported": "requires OpenObserve Enterprise",
+		"disabled":     "disabled",
 	} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
@@ -825,13 +826,13 @@ func TestFleetTokenModifyPlanNeedsNewName(t *testing.T) {
 		change  func(*FleetTokenResourceModel)
 		wantErr bool
 	}{
-		"max_uses":       {func(m *FleetTokenResourceModel) { m.MaxUses = i64(5) }, true},
-		"expires":        {func(m *FleetTokenResourceModel) { m.ExpiresInDays = types.Int64Null() }, true},
-		"fleet":          {func(m *FleetTokenResourceModel) { m.FleetID = types.StringValue("other") }, true},
-		"fleet replaced": {func(m *FleetTokenResourceModel) { m.FleetID = types.StringUnknown() }, false},
-		"renamed":        {func(m *FleetTokenResourceModel) { m.MaxUses = i64(5); m.Name = types.StringValue("v2") }, false},
-		"unchanged":      {func(*FleetTokenResourceModel) {}, false},
-		"other org":      {func(m *FleetTokenResourceModel) { m.MaxUses = i64(5); m.OrgID = types.StringUnknown() }, false},
+		"max_uses":      {func(m *FleetTokenResourceModel) { m.MaxUses = i64(5) }, true},
+		"expires":       {func(m *FleetTokenResourceModel) { m.ExpiresInDays = types.Int64Null() }, true},
+		"fleet":         {func(m *FleetTokenResourceModel) { m.FleetID = types.StringValue("other") }, true},
+		"fleet unknown": {func(m *FleetTokenResourceModel) { m.FleetID = types.StringUnknown() }, false},
+		"renamed":       {func(m *FleetTokenResourceModel) { m.MaxUses = i64(5); m.Name = types.StringValue("v2") }, false},
+		"unchanged":     {func(*FleetTokenResourceModel) {}, false},
+		"other org":     {func(m *FleetTokenResourceModel) { m.MaxUses = i64(5); m.OrgID = types.StringUnknown() }, false},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -842,6 +843,9 @@ func TestFleetTokenModifyPlanNeedsNewName(t *testing.T) {
 			r.ModifyPlan(context.Background(), resource.ModifyPlanRequest{Plan: tfsdk.Plan(p), State: s, Config: tfsdk.Config(p)}, resp)
 			if resp.Diagnostics.HasError() != tc.wantErr {
 				t.Errorf("diagnostics: %v", resp.Diagnostics)
+			}
+			if wantWarn := name == "fleet unknown"; (resp.Diagnostics.WarningsCount() > 0) != wantWarn {
+				t.Errorf("warnings: %v, want one: %v", resp.Diagnostics, wantWarn)
 			}
 		})
 	}
