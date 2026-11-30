@@ -7,16 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-11-30
+
 ### Fixed
 
 - **`openobserve_user` waits for a role change to show up**
-  ([#34](https://github.com/openobserve/terraform-provider-openobserve/issues/34)). OpenObserve serves user roles from a
-  cache that every node refreshes in the background, so the read after an
-  update could return the previous role and fail the apply with "Provider
-  produced inconsistent result after apply", although the change had been
-  made. The read-back is now retried with backoff, for up to 15 seconds,
-  until the planned `role`, `first_name` and `last_name` show up, as
-  `openobserve_stream` already does for its settings.
+  ([#34](https://github.com/openobserve/terraform-provider-openobserve/issues/34)). OpenObserve serves user roles and
+  names from caches that every node refreshes in the background, so the read
+  after a write could return the previous role and fail the apply with
+  "Provider produced inconsistent result after apply", although the change
+  had been made. A user just added to an organization could likewise be
+  missing from the list. The read-back is now retried with backoff, for up to
+  15 seconds, until the user shows up with the planned `role`, `first_name`
+  and `last_name`, as `openobserve_stream` already does for its settings. A
+  failed read inside that window is retried too. If the values still have not
+  shown up after 15 seconds, the apply fails with an error that names them,
+  and running apply again finishes the change.
 
 ## [1.7.0] - 2026-11-25
 
@@ -852,7 +858,8 @@ a stream or dashboard onto the new schema without touching the server.
 - Comprehensive examples for all resources and data sources
 - Apache 2.0 license
 
-[Unreleased]: https://github.com/openobserve/terraform-provider-openobserve/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/openobserve/terraform-provider-openobserve/compare/v1.7.1...HEAD
+[1.7.1]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.7.1
 [1.7.0]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.7.0
 [1.6.0]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.6.0
 [1.5.0]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.5.0
