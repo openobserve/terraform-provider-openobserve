@@ -84,8 +84,9 @@ func (r *OncallTeamChannelResource) Schema(_ context.Context, _ resource.SchemaR
 				ElementType: types.StringType,
 				Required:    true,
 				Description: "Names of the alert destinations (`openobserve_alert_destination`) the team's channel " +
-					"posts to. An empty set means the team deliberately has no channel. Slack app and Jira " +
-					"destinations are refused by the server, since neither is paged.",
+					"posts to. An empty set means the team deliberately has no channel. The server does not check " +
+					"that a name exists, so reference the destination resource rather than typing the name. Slack " +
+					"app and Jira destinations are refused by the server, since neither is paged.",
 				Validators: []validator.Set{
 					setvalidator.ValueStringsAre(trimmedStringValidator{}),
 				},

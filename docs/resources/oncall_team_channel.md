@@ -44,7 +44,7 @@ resource "openobserve_oncall_team_channel" "quiet" {
 
 ### Required
 
-- `destinations` (Set of String) Names of the alert destinations (`openobserve_alert_destination`) the team's channel posts to. An empty set means the team deliberately has no channel. Slack app and Jira destinations are refused by the server, since neither is paged.
+- `destinations` (Set of String) Names of the alert destinations (`openobserve_alert_destination`) the team's channel posts to. An empty set means the team deliberately has no channel. The server does not check that a name exists, so reference the destination resource rather than typing the name. Slack app and Jira destinations are refused by the server, since neither is paged.
 - `team_id` (String) ID of the team, from `openobserve_oncall_team.x.id`. Changing it replaces the resource.
 
 ### Optional

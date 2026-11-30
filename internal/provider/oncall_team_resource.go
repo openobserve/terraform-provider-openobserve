@@ -62,7 +62,9 @@ func (r *OncallTeamResource) Schema(_ context.Context, _ resource.SchemaRequest,
 			"moves the team's schedule to the new zone when the schedule was in the old one. Destroying a team " +
 			"deletes its members, schedule, escalation policy, overrides and ownership rules with it; the server " +
 			"refuses (409) while the team is the organization's default team (`openobserve_oncall_routing_config`) " +
-			"or while alerts name it in `oncall_team`.\n\n" +
+			"or while alerts name it in `oncall_team`. Replacing a team (a change of `org_id`, or `-replace`) " +
+			"destroys it before the new one exists, so it fails the same way while the team is the default or " +
+			"named by alerts: point those at another team first.\n\n" +
 			"Point an alert at the team with `oncall_team = openobserve_oncall_team.x.id` on `openobserve_alert`.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{

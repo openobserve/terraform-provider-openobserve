@@ -5,7 +5,7 @@ subcategory: ""
 description: |-
   Manages an OpenObserve on-call team: a group of people paged together, with its own schedule, escalation policy and channel.
   Requires OpenObserve Enterprise v1.2.0 or later with on-call enabled (O2_ONCALL_ENABLED, on by default). An open-source or older server is refused with a diagnostic saying so.
-  Creating a team also creates its default escalation policy on the server. Changing timezone also moves the team's schedule to the new zone when the schedule was in the old one. Destroying a team deletes its members, schedule, escalation policy, overrides and ownership rules with it; the server refuses (409) while the team is the organization's default team (openobserve_oncall_routing_config) or while alerts name it in oncall_team.
+  Creating a team also creates its default escalation policy on the server. Changing timezone also moves the team's schedule to the new zone when the schedule was in the old one. Destroying a team deletes its members, schedule, escalation policy, overrides and ownership rules with it; the server refuses (409) while the team is the organization's default team (openobserve_oncall_routing_config) or while alerts name it in oncall_team. Replacing a team (a change of org_id, or -replace) destroys it before the new one exists, so it fails the same way while the team is the default or named by alerts: point those at another team first.
   Point an alert at the team with oncall_team = openobserve_oncall_team.x.id on openobserve_alert.
 ---
 
@@ -15,7 +15,7 @@ Manages an OpenObserve on-call team: a group of people paged together, with its 
 
 **Requires OpenObserve Enterprise v1.2.0 or later with on-call enabled** (`O2_ONCALL_ENABLED`, on by default). An open-source or older server is refused with a diagnostic saying so.
 
-Creating a team also creates its default escalation policy on the server. Changing `timezone` also moves the team's schedule to the new zone when the schedule was in the old one. Destroying a team deletes its members, schedule, escalation policy, overrides and ownership rules with it; the server refuses (409) while the team is the organization's default team (`openobserve_oncall_routing_config`) or while alerts name it in `oncall_team`.
+Creating a team also creates its default escalation policy on the server. Changing `timezone` also moves the team's schedule to the new zone when the schedule was in the old one. Destroying a team deletes its members, schedule, escalation policy, overrides and ownership rules with it; the server refuses (409) while the team is the organization's default team (`openobserve_oncall_routing_config`) or while alerts name it in `oncall_team`. Replacing a team (a change of `org_id`, or `-replace`) destroys it before the new one exists, so it fails the same way while the team is the default or named by alerts: point those at another team first.
 
 Point an alert at the team with `oncall_team = openobserve_oncall_team.x.id` on `openobserve_alert`.
 

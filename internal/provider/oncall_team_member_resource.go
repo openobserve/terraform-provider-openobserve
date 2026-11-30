@@ -54,7 +54,9 @@ func (r *OncallTeamMemberResource) Schema(_ context.Context, _ resource.SchemaRe
 			"members on); adding one to a team still on a single unrestricted rotation appends them to its " +
 			"handover order; a team with several or restricted rotations is left alone. Removing a member takes " +
 			"them off every rotation (a rotation they were the last person on then staffs nobody), drops their " +
-			"future overrides, and hands pages they had acknowledged back to the team. When the team's schedule " +
+			"future overrides, and hands pages they had acknowledged back to the team. When the rotations " +
+			"change this way, a team whose escalation policy is still the generated default ladder gets that " +
+			"ladder regenerated for the new rotations. When the team's schedule " +
 			"is managed with `openobserve_oncall_schedule`, list the same people there and make the schedule " +
 			"depend on the members, so the two agree.",
 		Attributes: map[string]schema.Attribute{
@@ -230,13 +232,25 @@ var oncallEmailRE = regexp.MustCompile(`^[^\s/@]+@[^\s/@]+$`)
 // oncallMemberID is the resource ID of a membership. The email is lowercased,
 // as the server stores it, so a change of its case alone keeps the ID.
 func oncallMemberID(teamID, email string) types.String {
-	return types.StringValue(teamID + "/" + strings.ToLower(email))
+	return types.StringValue(teamID + "/" + oncallASCIILower(email))
+}
+
+// oncallASCIILower lowercases ASCII letters only, as the server does
+// (Rust's to_ascii_lowercase), leaving any other character as written.
+func oncallASCIILower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + ('a' - 'A')
+		}
+	}
+	return string(b)
 }
 
 // oncallFindMember finds a member by email, ignoring case as the server does.
 func oncallFindMember(roster []OncallTeamMemberAPI, email string) *OncallTeamMemberAPI {
 	for i := range roster {
-		if equalFold(roster[i].UserEmail, email) {
+		if oncallASCIILower(roster[i].UserEmail) == oncallASCIILower(email) {
 			return &roster[i]
 		}
 	}
@@ -263,7 +277,7 @@ func (oncallMemberEmailReplace) PlanModifyString(_ context.Context, req planmodi
 	if req.StateValue.IsNull() {
 		return
 	}
-	if req.PlanValue.IsUnknown() || !equalFold(req.StateValue.ValueString(), req.PlanValue.ValueString()) {
+	if req.PlanValue.IsUnknown() || oncallASCIILower(req.StateValue.ValueString()) != oncallASCIILower(req.PlanValue.ValueString()) {
 		resp.RequiresReplace = true
 	}
 }

@@ -23,13 +23,13 @@ import (
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 )
 
-// fakeOncall stands in for /api/{org}/oncall with the v1.2.0 rules the
+// fakeOncallCore stands in for /api/{org}/oncall with the v1.2.0 rules the
 // provider depends on: team updates patch (absent fields untouched, null
 // description clears), member emails are trimmed and lowercased, ownership
 // values are lowercased, a team channel left out falls back to the policy,
 // and a missing object answers 404 with a JSON message while a missing route
 // answers a bare 404.
-type fakeOncall struct {
+type fakeOncallCore struct {
 	t        *testing.T
 	mu       sync.Mutex
 	teams    map[string]map[string]any
@@ -45,9 +45,9 @@ type fakeOncall struct {
 	disabled bool
 }
 
-func newFakeOncall(t *testing.T) (*fakeOncall, *Client) {
+func newFakeOncallCore(t *testing.T) (*fakeOncallCore, *Client) {
 	t.Helper()
-	f := &fakeOncall{
+	f := &fakeOncallCore{
 		t: t, teams: map[string]map[string]any{}, members: map[string][]string{},
 		rules: map[string]map[string]any{}, channels: map[string][]string{}, sameRoom: map[string]string{},
 		bodies: map[string][]byte{},
@@ -57,7 +57,7 @@ func newFakeOncall(t *testing.T) (*fakeOncall, *Client) {
 	return f, newClient(srv.URL, "u", "p", "default")
 }
 
-func (f *fakeOncall) id(prefix string) string {
+func (f *fakeOncallCore) id(prefix string) string {
 	f.nextID++
 	return fmt.Sprintf("%s%d", prefix, f.nextID)
 }
@@ -73,7 +73,7 @@ func oncallErr(w http.ResponseWriter, code int, msg string) {
 }
 
 // teamView is a team row with its own channel, when it has one.
-func (f *fakeOncall) teamView(id string) map[string]any {
+func (f *fakeOncallCore) teamView(id string) map[string]any {
 	out := map[string]any{}
 	for k, v := range f.teams[id] {
 		out[k] = v
@@ -84,7 +84,7 @@ func (f *fakeOncall) teamView(id string) map[string]any {
 	return out
 }
 
-func (f *fakeOncall) channelView(teamID string) map[string]any {
+func (f *fakeOncallCore) channelView(teamID string) map[string]any {
 	ch, own := f.channels[teamID]
 	src := "team"
 	if !own || ch == nil {
@@ -102,7 +102,7 @@ func (f *fakeOncall) channelView(teamID string) map[string]any {
 		"slack_same_room_destination": same}
 }
 
-func (f *fakeOncall) serve(w http.ResponseWriter, r *http.Request) {
+func (f *fakeOncallCore) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	body, _ := io.ReadAll(r.Body)
@@ -171,7 +171,16 @@ func (f *fakeOncall) serve(w http.ResponseWriter, r *http.Request) {
 				oncallErr(w, 409, "`x` is this organization's default on-call team")
 				return
 			}
+			// The server deletes the team's members, channel and ownership
+			// rules with it.
 			delete(f.teams, id)
+			delete(f.members, id)
+			delete(f.channels, id)
+			for rid, rule := range f.rules {
+				if rule["team_id"] == id {
+					delete(f.rules, rid)
+				}
+			}
 			oncallErr(w, 200, "Team deleted")
 		}
 	case rest[0] == "teams" && len(rest) == 3 && rest[2] == "members":
@@ -220,27 +229,49 @@ func (f *fakeOncall) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if r.Method == http.MethodPut {
+			var list []string // nil: back to the policy's list
 			if d, ok := in["destinations"]; ok {
-				list := []string{}
+				list = []string{}
 				for _, v := range d.([]any) {
 					list = append(list, v.(string))
 				}
-				f.channels[id] = list
-			} else {
-				delete(f.channels, id)
 			}
-			if s, ok := in["slack_same_room_destination"]; ok {
-				f.sameRoom[id] = s.(string)
+			// A named same-room destination must be in the list being saved
+			// (the policy's when destinations is left out).
+			effective := list
+			if effective == nil {
+				effective = []string{"policy_dest"}
+			}
+			s, setSame := in["slack_same_room_destination"].(string)
+			if setSame && s != "" {
+				found := false
+				for _, d := range effective {
+					found = found || d == s
+				}
+				if !found {
+					oncallErr(w, 400, fmt.Sprintf("`%s` is not one of this team's webhook destinations", s))
+					return
+				}
+			}
+			if list == nil {
+				delete(f.channels, id)
+			} else {
+				f.channels[id] = list
+			}
+			if setSame {
+				f.sameRoom[id] = s
 			}
 		}
 		oncallWriteJSON(w, 200, f.channelView(id))
 	case rest[0] == "routing":
 		if r.Method == http.MethodPut {
+			// The team is checked before anything is written.
+			v, _ := in["default_team_id"].(string)
+			if v != "" && teamGone(v) {
+				return
+			}
 			f.routing = nil
-			if v, ok := in["default_team_id"].(string); ok && v != "" {
-				if teamGone(v) {
-					return
-				}
+			if v != "" {
 				f.routing = &v
 			}
 		}
@@ -272,10 +303,18 @@ func (f *fakeOncall) serve(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			oncallWriteJSON(w, 200, write(f.id("rule")))
-		case len(rest) == 2 && f.rules[rest[1]] == nil:
-			oncallErr(w, 404, "Rule not found")
 		case r.Method == http.MethodPut:
+			// The team is checked before the rule.
+			if teamGone(fmt.Sprint(in["team_id"])) {
+				return
+			}
+			if f.rules[rest[1]] == nil {
+				oncallErr(w, 404, "Rule not found")
+				return
+			}
 			oncallWriteJSON(w, 200, write(rest[1]))
+		case f.rules[rest[1]] == nil:
+			oncallErr(w, 404, "Rule not found")
 		case r.Method == http.MethodDelete:
 			delete(f.rules, rest[1])
 			oncallErr(w, 200, "Rule deleted")
@@ -379,7 +418,7 @@ func oncallMakeTeam(t *testing.T, client *Client, name string) OncallTeamResourc
 
 func TestOncallTeamLifecycle(t *testing.T) {
 	t.Parallel()
-	fake, client := newFakeOncall(t)
+	fake, client := newFakeOncallCore(t)
 	r := &OncallTeamResource{client: client}
 	plan := OncallTeamResourceModel{
 		ID: types.StringUnknown(), OrgID: types.StringUnknown(), Name: types.StringValue("tf_team"),
@@ -435,7 +474,7 @@ func TestOncallTeamLifecycle(t *testing.T) {
 
 func TestOncallTeamDeleteRefusedNamesTheFix(t *testing.T) {
 	t.Parallel()
-	fake, client := newFakeOncall(t)
+	fake, client := newFakeOncallCore(t)
 	team := oncallMakeTeam(t, client, "tf_default")
 	id := team.ID.ValueString()
 	fake.routing = &id
@@ -448,7 +487,7 @@ func TestOncallTeamDeleteRefusedNamesTheFix(t *testing.T) {
 
 func TestOncallUnavailableServer(t *testing.T) {
 	t.Parallel()
-	fake, client := newFakeOncall(t)
+	fake, client := newFakeOncallCore(t)
 	fake.disabled = true
 	var got OncallTeamResourceModel
 	d := oncallCreate(t, &OncallTeamResource{client: client}, OncallTeamResourceModel{
@@ -477,7 +516,7 @@ func TestOncallUnavailableServer(t *testing.T) {
 
 func TestOncallTeamDataSources(t *testing.T) {
 	t.Parallel()
-	fake, client := newFakeOncall(t)
+	fake, client := newFakeOncallCore(t)
 	oncallMakeTeam(t, client, "tf_a")
 	b := oncallMakeTeam(t, client, "tf_b")
 	fake.channels[b.ID.ValueString()] = []string{"d1"}
@@ -529,7 +568,7 @@ func TestOncallTeamDataSources(t *testing.T) {
 
 func TestOncallTeamMemberKeepsSpellingAndDeletes(t *testing.T) {
 	t.Parallel()
-	fake, client := newFakeOncall(t)
+	fake, client := newFakeOncallCore(t)
 	team := oncallMakeTeam(t, client, "tf_team")
 	teamID := team.ID.ValueString()
 	r := &OncallTeamMemberResource{client: client}
@@ -616,7 +655,7 @@ func TestOncallMemberEmailReplace(t *testing.T) {
 
 func TestOncallRoutingConfig(t *testing.T) {
 	t.Parallel()
-	fake, client := newFakeOncall(t)
+	fake, client := newFakeOncallCore(t)
 	team := oncallMakeTeam(t, client, "tf_default")
 	r := &OncallRoutingConfigResource{client: client}
 	plan := OncallRoutingConfigResourceModel{
@@ -662,7 +701,7 @@ func oncallDims(kv ...string) types.Map {
 
 func TestOncallOwnershipRuleLifecycle(t *testing.T) {
 	t.Parallel()
-	fake, client := newFakeOncall(t)
+	fake, client := newFakeOncallCore(t)
 	a := oncallMakeTeam(t, client, "tf_a")
 	b := oncallMakeTeam(t, client, "tf_b")
 	r := &OncallOwnershipRuleResource{client: client}
@@ -673,11 +712,17 @@ func TestOncallOwnershipRuleLifecycle(t *testing.T) {
 	oncallMustNoErr(t, "create", oncallCreate(t, r, plan, &got))
 	ruleID := got.ID.ValueString()
 
+	// A change of team plans the ID as unknown (oncallRuleIDModifier); the
+	// PUT keeps the rule, so the ID resolves to the same one.
 	next := got
 	next.TeamID = b.ID
+	next.ID = types.StringUnknown()
 	next.Dimensions = oncallDims("service", "db-*", "k8s-cluster", "prod")
 	var updated OncallOwnershipRuleResourceModel
 	oncallMustNoErr(t, "update", oncallUpdate(t, r, next, got, &updated))
+	if updated.ID.ValueString() != ruleID {
+		t.Errorf("update must keep the rule ID, got %v", updated.ID)
+	}
 	var sent map[string]any
 	_ = json.Unmarshal(fake.bodies["PUT /api/default/oncall/ownership/"+ruleID], &sent)
 	if sent["team_id"] != b.ID.ValueString() || len(sent["dimensions"].(map[string]any)) != 2 {
@@ -690,9 +735,12 @@ func TestOncallOwnershipRuleLifecycle(t *testing.T) {
 		t.Errorf("import: %+v", imp)
 	}
 
-	// The old team was replaced and took the rule with it: an update that
-	// repoints the rule creates it again under a new ID.
-	delete(fake.rules, ruleID)
+	// The owning team is replaced: deleting it takes the rule with it, and the
+	// update that repoints the rule at the new team creates it again.
+	oncallMustNoErr(t, "delete team b", oncallDelete(t, &OncallTeamResource{client: client}, b))
+	if fake.rules[ruleID] != nil {
+		t.Fatal("fake did not cascade the team delete")
+	}
 	again := updated
 	again.TeamID = a.ID
 	again.ID = types.StringUnknown()
@@ -702,6 +750,14 @@ func TestOncallOwnershipRuleLifecycle(t *testing.T) {
 		t.Errorf("want a new rule, got %+v", recreated)
 	}
 	updated = recreated
+
+	// Repointing at a team that does not exist fails with the server's reason.
+	gone := updated
+	gone.TeamID = types.StringValue("no_such_team")
+	gone.ID = types.StringUnknown()
+	if d := oncallUpdate(t, r, gone, updated, &recreated); !d.HasError() || !strings.Contains(d.Errors()[0].Detail(), "not found") {
+		t.Errorf("want a team-not-found error, got %v", d)
+	}
 
 	oncallMustNoErr(t, "delete", oncallDelete(t, r, updated))
 	var read OncallOwnershipRuleResourceModel
@@ -767,7 +823,7 @@ func TestOncallOwnershipValidateConfig(t *testing.T) {
 
 func TestOncallTeamChannelLifecycle(t *testing.T) {
 	t.Parallel()
-	fake, client := newFakeOncall(t)
+	fake, client := newFakeOncallCore(t)
 	team := oncallMakeTeam(t, client, "tf_team")
 	teamID := team.ID.ValueString()
 	r := &OncallTeamChannelResource{client: client}
