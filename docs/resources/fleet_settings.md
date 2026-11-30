@@ -4,7 +4,7 @@ page_title: "openobserve_fleet_settings Resource - openobserve"
 subcategory: ""
 description: |-
   Manages an organization's fleet management settings: the collector version fleets should run, the components configurations may not use, and the defaults every fleet inherits.
-  Requires OpenObserve Enterprise v1.2.0 or later with fleet management enabled (O2_FLEET_ENABLED=true). An open-source or older server is refused with a diagnostic saying so.
+  Requires OpenObserve Enterprise v1.2.0 or later with fleet management enabled, which is on by default (O2_FLEET_ENABLED=false turns it off). An open-source or older server is refused with a diagnostic saying so.
   There is one set of fleet settings per organization, so declare this resource at most once per organization. Creating it overwrites the settings the organization has; every argument left out is set to the server's default.
   Destroying the resource only removes it from state and leaves the organization's settings as they are. Set reset_on_destroy = true to have destroy restore the server's defaults instead, which clears the target collector version and the restricted components and resets the fleet defaults.
 ---
@@ -13,7 +13,7 @@ description: |-
 
 Manages an organization's fleet management settings: the collector version fleets should run, the components configurations may not use, and the defaults every fleet inherits.
 
-**Requires OpenObserve Enterprise v1.2.0 or later with fleet management enabled (`O2_FLEET_ENABLED=true`).** An open-source or older server is refused with a diagnostic saying so.
+**Requires OpenObserve Enterprise v1.2.0 or later with fleet management enabled, which is on by default (`O2_FLEET_ENABLED=false` turns it off).** An open-source or older server is refused with a diagnostic saying so.
 
 There is one set of fleet settings per organization, so declare this resource at most once per organization. Creating it overwrites the settings the organization has; every argument left out is set to the server's default.
 
@@ -23,7 +23,7 @@ Destroying the resource only removes it from state and leaves the organization's
 
 ```terraform
 # Fleet settings need OpenObserve Enterprise v1.2.0 or later, with fleet
-# management enabled (O2_FLEET_ENABLED=true). Declare them at most once per
+# management enabled (on by default; O2_FLEET_ENABLED=false turns it off). Declare them at most once per
 # organization. Destroying them leaves the organization's settings as they are
 # unless reset_on_destroy is set.
 

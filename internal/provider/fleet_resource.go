@@ -228,8 +228,8 @@ func (r *FleetResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 		Description: "Manages a fleet: a group of OpenTelemetry collectors that OpenObserve manages over OpAMP, " +
 			"with its own settings overrides. Collectors join a fleet by enrolling with an " +
 			"`openobserve_fleet_token` created for it.\n\n" +
-			"**Requires OpenObserve Enterprise v1.2.0 or later with fleet management enabled " +
-			"(`O2_FLEET_ENABLED=true`).** An open-source or older server is refused with a diagnostic saying so.\n\n" +
+			"**Requires OpenObserve Enterprise v1.2.0 or later with fleet management enabled, " +
+			"which is on by default (`O2_FLEET_ENABLED=false` turns it off).** An open-source or older server is refused with a diagnostic saying so.\n\n" +
 			"Every organization has a built-in fleet with the id `default`, which cannot be renamed or " +
 			"deleted, so it cannot be managed by this resource.\n\n" +
 			"Which configuration version a fleet runs (its desired version) is changed by starting a rollout " +

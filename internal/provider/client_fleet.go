@@ -16,7 +16,7 @@ import (
 //
 // Fleet management runs OpenTelemetry collectors over OpAMP. It is served by
 // /api/{org_id}/fleet/..., an OpenObserve Enterprise feature that first
-// shipped in v1.2.0 and is switched on by O2_FLEET_ENABLED. An open-source
+// shipped in v1.2.0, on by default (O2_FLEET_ENABLED=false turns it off). An open-source
 // build registers no fleet routes, so it answers with the router's plain-text
 // 404, as an older release does; an enterprise server with the flag off
 // answers reads and refuses writes with 503.

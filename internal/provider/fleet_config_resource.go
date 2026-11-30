@@ -66,8 +66,8 @@ func (r *FleetConfigResource) Schema(_ context.Context, _ resource.SchemaRequest
 	resp.Schema = schema.Schema{
 		Description: "Manages an OpenTelemetry collector configuration for fleet management, and publishes " +
 			"its versions.\n\n" +
-			"**Requires OpenObserve Enterprise v1.2.0 or later with fleet management enabled " +
-			"(`O2_FLEET_ENABLED=true`).** An open-source or older server is refused with a diagnostic saying so.\n\n" +
+			"**Requires OpenObserve Enterprise v1.2.0 or later with fleet management enabled, " +
+			"which is on by default (`O2_FLEET_ENABLED=false` turns it off).** An open-source or older server is refused with a diagnostic saying so.\n\n" +
 			"Published versions are immutable. Creating the resource publishes `yaml` as version 1, and every " +
 			"change to `yaml` publishes it as the next version; `latest_version` is its number. Publishing does " +
 			"not deploy anything: a fleet runs a version only once a rollout to it is started in the Fleet UI " +

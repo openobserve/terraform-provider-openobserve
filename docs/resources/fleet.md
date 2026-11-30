@@ -4,7 +4,7 @@ page_title: "openobserve_fleet Resource - openobserve"
 subcategory: ""
 description: |-
   Manages a fleet: a group of OpenTelemetry collectors that OpenObserve manages over OpAMP, with its own settings overrides. Collectors join a fleet by enrolling with an openobserve_fleet_token created for it.
-  Requires OpenObserve Enterprise v1.2.0 or later with fleet management enabled (O2_FLEET_ENABLED=true). An open-source or older server is refused with a diagnostic saying so.
+  Requires OpenObserve Enterprise v1.2.0 or later with fleet management enabled, which is on by default (O2_FLEET_ENABLED=false turns it off). An open-source or older server is refused with a diagnostic saying so.
   Every organization has a built-in fleet with the id default, which cannot be renamed or deleted, so it cannot be managed by this resource.
   Which configuration version a fleet runs (its desired version) is changed by starting a rollout in the UI or the API, and is not managed by this resource.
   The server refuses to delete a fleet that still holds collectors or has enrollment tokens that are not revoked; destroying the openobserve_fleet_token resources first revokes them. Deleting a fleet also deletes its revoked tokens and its rollout history.
@@ -14,7 +14,7 @@ description: |-
 
 Manages a fleet: a group of OpenTelemetry collectors that OpenObserve manages over OpAMP, with its own settings overrides. Collectors join a fleet by enrolling with an `openobserve_fleet_token` created for it.
 
-**Requires OpenObserve Enterprise v1.2.0 or later with fleet management enabled (`O2_FLEET_ENABLED=true`).** An open-source or older server is refused with a diagnostic saying so.
+**Requires OpenObserve Enterprise v1.2.0 or later with fleet management enabled, which is on by default (`O2_FLEET_ENABLED=false` turns it off).** An open-source or older server is refused with a diagnostic saying so.
 
 Every organization has a built-in fleet with the id `default`, which cannot be renamed or deleted, so it cannot be managed by this resource.
 
@@ -26,7 +26,7 @@ The server refuses to delete a fleet that still holds collectors or has enrollme
 
 ```terraform
 # Fleets need OpenObserve Enterprise v1.2.0 or later, with fleet management
-# enabled (O2_FLEET_ENABLED=true).
+# enabled (on by default; O2_FLEET_ENABLED=false turns it off).
 
 # A fleet for the edge nodes, whose collectors heartbeat more often than the
 # organization default and are kept forever once offline.

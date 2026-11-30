@@ -250,8 +250,8 @@ marked §.
 § Requires OpenObserve Enterprise: v1.1.0 or later for anomaly alerts, v1.2.0-rc1
 or later for downtimes, and v1.2.0 or later for everything else marked §. Some
 also need a server feature switched on: incident integrations need
-`O2_INCIDENTS_ENABLED=true` and fleet resources `O2_FLEET_ENABLED=true`, while
-on-call (`O2_ONCALL_ENABLED`) and alert calibration are on by default. Against
+`O2_INCIDENTS_ENABLED=true`, while on-call (`O2_ONCALL_ENABLED`), fleet
+(`O2_FLEET_ENABLED`) and alert calibration are on by default. Against
 an open-source or older server, or with the feature off, these return a
 diagnostic saying so.
 

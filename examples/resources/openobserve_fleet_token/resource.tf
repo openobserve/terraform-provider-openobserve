@@ -1,5 +1,5 @@
 # Enrollment tokens need OpenObserve Enterprise v1.2.0 or later, with fleet
-# management enabled (O2_FLEET_ENABLED=true).
+# management enabled (on by default; O2_FLEET_ENABLED=false turns it off).
 
 resource "openobserve_fleet" "edge" {
   name = "Edge nodes"

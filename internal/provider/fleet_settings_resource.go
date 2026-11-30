@@ -79,8 +79,8 @@ func (r *FleetSettingsResource) Schema(_ context.Context, _ resource.SchemaReque
 	resp.Schema = schema.Schema{
 		Description: "Manages an organization's fleet management settings: the collector version fleets " +
 			"should run, the components configurations may not use, and the defaults every fleet inherits.\n\n" +
-			"**Requires OpenObserve Enterprise v1.2.0 or later with fleet management enabled " +
-			"(`O2_FLEET_ENABLED=true`).** An open-source or older server is refused with a diagnostic saying so.\n\n" +
+			"**Requires OpenObserve Enterprise v1.2.0 or later with fleet management enabled, " +
+			"which is on by default (`O2_FLEET_ENABLED=false` turns it off).** An open-source or older server is refused with a diagnostic saying so.\n\n" +
 			"There is one set of fleet settings per organization, so declare this resource at most once per " +
 			"organization. Creating it overwrites the settings the organization has; every argument left " +
 			"out is set to the server's default.\n\n" +

@@ -316,7 +316,9 @@ func (r *StreamPatternAssociationResource) refresh(ctx context.Context, org stri
 		diags.AddError("Pattern association not kept by the server",
 			fmt.Sprintf("OpenObserve accepted the association of pattern %q with field %q of the %s, but the "+
 				"stream does not report it. Pattern associations need OpenObserve Enterprise; an open-source "+
-				"server accepts the settings update and ignores them.",
+				"server accepts the settings update and ignores them. On an Enterprise cluster, the node that "+
+				"answered may not have caught up yet, in which case the association does exist: the next apply "+
+				"reports it as already existing and gives the ID to import it with.",
 				m.PatternID.ValueString(), m.Field.ValueString(), m.streamLabel()))
 		return
 	}

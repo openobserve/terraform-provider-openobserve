@@ -1,5 +1,5 @@
 # Fleet settings need OpenObserve Enterprise v1.2.0 or later, with fleet
-# management enabled (O2_FLEET_ENABLED=true). Declare them at most once per
+# management enabled (on by default; O2_FLEET_ENABLED=false turns it off). Declare them at most once per
 # organization. Destroying them leaves the organization's settings as they are
 # unless reset_on_destroy is set.
 

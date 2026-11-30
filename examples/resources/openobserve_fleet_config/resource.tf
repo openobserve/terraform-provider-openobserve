@@ -1,5 +1,5 @@
 # Fleet configurations need OpenObserve Enterprise v1.2.0 or later, with
-# fleet management enabled (O2_FLEET_ENABLED=true).
+# fleet management enabled (on by default; O2_FLEET_ENABLED=false turns it off).
 
 # A collector configuration that receives OTLP and sends logs and traces to
 # OpenObserve. Each change to yaml publishes a new version; deploying a

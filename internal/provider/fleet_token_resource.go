@@ -66,8 +66,8 @@ func (r *FleetTokenResource) Metadata(_ context.Context, req resource.MetadataRe
 func (r *FleetTokenResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
 		Description: "Manages an enrollment token, with which OpenTelemetry collectors enroll into a fleet.\n\n" +
-			"**Requires OpenObserve Enterprise v1.2.0 or later with fleet management enabled " +
-			"(`O2_FLEET_ENABLED=true`).** An open-source or older server is refused with a diagnostic saying so.\n\n" +
+			"**Requires OpenObserve Enterprise v1.2.0 or later with fleet management enabled, " +
+			"which is on by default (`O2_FLEET_ENABLED=false` turns it off).** An open-source or older server is refused with a diagnostic saying so.\n\n" +
 			"The server cannot change or delete a token, only revoke it, so every argument replaces the token " +
 			"and destroying it revokes it, which also disconnects the collectors that enrolled with it.\n\n" +
 			"A revoked token stays on the server, and keeps its name taken, until its fleet is deleted, " +
