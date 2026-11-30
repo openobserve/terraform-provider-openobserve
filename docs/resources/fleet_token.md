@@ -5,8 +5,8 @@ subcategory: ""
 description: |-
   Manages an enrollment token, with which OpenTelemetry collectors enroll into a fleet.
   Requires OpenObserve Enterprise v1.2.0 or later with fleet management enabled (O2_FLEET_ENABLED=true). An open-source or older server is refused with a diagnostic saying so.
-  The server cannot change or delete a token, only revoke it, so every argument replaces the token and destroying it revokes it, which also disconnects the collectors that enrolled with it. A token revoked outside Terraform is removed from state, so the next apply creates a new one.
-  A revoked token stays on the server, and keeps its name taken, until its fleet is deleted: a replacement needs a new name.
+  The server cannot change or delete a token, only revoke it, so every argument replaces the token and destroying it revokes it, which also disconnects the collectors that enrolled with it.
+  A revoked token stays on the server, and keeps its name taken, until its fleet is deleted. A replacement therefore needs a new name, which the plan checks. A token revoked outside Terraform is removed from state, and creating it again also needs a new name.
   The secret is in token, which is stored in state.
 ---
 
@@ -16,9 +16,9 @@ Manages an enrollment token, with which OpenTelemetry collectors enroll into a f
 
 **Requires OpenObserve Enterprise v1.2.0 or later with fleet management enabled (`O2_FLEET_ENABLED=true`).** An open-source or older server is refused with a diagnostic saying so.
 
-The server cannot change or delete a token, only revoke it, so every argument replaces the token and destroying it revokes it, which also disconnects the collectors that enrolled with it. A token revoked outside Terraform is removed from state, so the next apply creates a new one.
+The server cannot change or delete a token, only revoke it, so every argument replaces the token and destroying it revokes it, which also disconnects the collectors that enrolled with it.
 
-A revoked token stays on the server, and keeps its name taken, until its fleet is deleted: a replacement needs a new `name`.
+A revoked token stays on the server, and keeps its name taken, until its fleet is deleted. A replacement therefore needs a new `name`, which the plan checks. A token revoked outside Terraform is removed from state, and creating it again also needs a new `name`.
 
 The secret is in `token`, which is stored in state.
 

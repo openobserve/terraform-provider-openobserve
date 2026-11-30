@@ -28,8 +28,13 @@ var (
 	_ resource.ResourceWithImportState = &FleetResource{}
 )
 
-// fleetDefaultID is the id, and the name, of the fleet every org has.
-const fleetDefaultID = "default"
+const (
+	// fleetDefaultID is the id, and the name, of the fleet every org has.
+	fleetDefaultID = "default"
+	// fleetMaxNameLen is the width of the folders.name column a fleet's
+	// name is stored in.
+	fleetMaxNameLen = 256
+)
 
 // fleetSettingBound is one setting with the bounds the server enforces
 // (FleetSettings::validate in src/config/src/meta/fleet.rs) and its built-in
@@ -254,10 +259,11 @@ func (r *FleetResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 			},
 			"name": schema.StringAttribute{
 				Required: true,
-				Description: "Fleet name, unique in the organization, with no leading or trailing whitespace. " +
-					"`default` is taken by the built-in fleet.",
+				Description: "Fleet name, at most 256 characters with no leading or trailing whitespace, unique " +
+					"in the organization. `default` is taken by the built-in fleet.",
 				Validators: []validator.String{
 					trimmedStringValidator{},
+					stringvalidator.LengthAtMost(fleetMaxNameLen),
 					stringvalidator.NoneOf(fleetDefaultID),
 				},
 			},
@@ -397,7 +403,10 @@ func (r *FleetResource) Delete(ctx context.Context, req resource.DeleteRequest, 
 	if err := r.client.DeleteFleet(ctx, org, state.FleetID.ValueString()); err != nil {
 		summary, detail := fleetErrorDiag("deleting", "fleet", err)
 		var apiErr *apiError
-		if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusConflict {
+		// A 409 also answers a delete that raced a rollout ("is changing;
+		// retry"), which the server's message explains on its own.
+		if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusConflict &&
+			!strings.Contains(apiErr.Body, "is changing") {
 			summary = "Fleet is still in use"
 			detail = fmt.Sprintf("OpenObserve refused to delete fleet %q: %s\n\nA fleet can be deleted only "+
 				"once it holds no collectors and every enrollment token placing collectors in it is revoked. "+

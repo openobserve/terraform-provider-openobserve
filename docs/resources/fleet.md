@@ -57,7 +57,7 @@ resource "openobserve_fleet" "staging" {
 
 ### Required
 
-- `name` (String) Fleet name, unique in the organization, with no leading or trailing whitespace. `default` is taken by the built-in fleet.
+- `name` (String) Fleet name, at most 256 characters with no leading or trailing whitespace, unique in the organization. `default` is taken by the built-in fleet.
 
 ### Optional
 

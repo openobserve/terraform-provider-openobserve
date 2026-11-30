@@ -119,7 +119,7 @@ func (r *FleetTokenResource) Schema(_ context.Context, _ resource.SchemaRequest,
 				Description: "Days, 1 to 3650, after which the token stops enrolling collectors, counted " +
 					"from its creation. Omit it for a token that never expires. Changing it replaces the token.",
 				PlanModifiers: []planmodifier.Int64{int64planmodifier.RequiresReplace()},
-				Validators: []validator.Int64{int64validator.Between(1, fleetTokenMaxExpiresInDays)},
+				Validators:    []validator.Int64{int64validator.Between(1, fleetTokenMaxExpiresInDays)},
 			},
 			"max_uses": schema.Int64Attribute{
 				Optional: true,
