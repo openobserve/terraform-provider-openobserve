@@ -323,7 +323,7 @@ func (statusPageDomainValidator) ValidateString(_ context.Context, req validator
 		return
 	}
 	s := req.ConfigValue.ValueString()
-	normalized := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(s), "."))
+	normalized := strings.ToLower(strings.TrimRight(strings.TrimSpace(s), "."))
 	if s != normalized {
 		resp.Diagnostics.AddAttributeError(req.Path, "Domain not in stored form",
 			fmt.Sprintf("The server stores %q as %q; write it that way.", s, normalized))

@@ -309,7 +309,8 @@ func (r *StatusPageResource) ValidateConfig(ctx context.Context, req resource.Va
 // component with the same name, which is the id the update sends so the
 // server updates that component in place.
 func (r *StatusPageResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
-	if req.Plan.Raw.IsNull() || req.State.Raw.IsNull() {
+	// A replacement creates new components, so their ids stay unknown.
+	if req.Plan.Raw.IsNull() || req.State.Raw.IsNull() || len(resp.RequiresReplace) > 0 {
 		return
 	}
 	var plan, state StatusPageResourceModel
