@@ -141,9 +141,10 @@ func (r *IncidentIntegrationResource) Schema(_ context.Context, _ resource.Schem
 			},
 			"token_rotation_trigger": schema.StringAttribute{
 				Optional: true,
-				Description: "Any value; changing it to a new non-null value on an existing integration " +
-					"rotates `token`, and the old token stops working at once. A timestamp or a counter works " +
-					"well. It has no effect on create, and removing it does not rotate.",
+				Description: "Any value; changing it from one value to another rotates `token`, and the old " +
+					"token stops working at once. A timestamp or a counter works well. Setting it where it had " +
+					"no value (on create, after an import, or when first added) only records it, and removing " +
+					"it does not rotate.",
 			},
 			"token": schema.StringAttribute{
 				Computed:  true,
@@ -213,9 +214,13 @@ func (r *IncidentIntegrationResource) ModifyPlan(ctx context.Context, req resour
 }
 
 // incidentIntegrationRotates reports whether an update must rotate the token:
-// the trigger was set to a value it did not have.
+// the trigger changed from one value to another.
+//
+// Setting it where it had no value only records it, so adding it to the
+// configuration of an imported or older integration does not cut off the
+// senders that hold the current token.
 func incidentIntegrationRotates(plan, state types.String) bool {
-	if plan.IsNull() {
+	if plan.IsNull() || state.IsNull() {
 		return false
 	}
 	return plan.IsUnknown() || !plan.Equal(state)
@@ -302,6 +307,15 @@ func (r *IncidentIntegrationResource) Read(ctx context.Context, req resource.Rea
 		return
 	}
 	got, err := r.client.GetIncidentIntegration(ctx, org, state.IntegrationID.ValueString())
+	if isIncidentsDisabled(err) {
+		// Keep the last known state, so a destroy can still run once
+		// incidents are switched back on, rather than failing every refresh.
+		resp.Diagnostics.AddWarning("Incidents are disabled on this server",
+			"OpenObserve answered 403 \"External alert sources not enabled\", so incident integration "+
+				state.IntegrationID.ValueString()+" could not be refreshed and is kept as last read. Set "+
+				"O2_INCIDENTS_ENABLED=true on the server to manage it.")
+		return
+	}
 	if err != nil {
 		summary, detail := incidentIntegrationErrorDiag("reading", err)
 		resp.Diagnostics.AddError(summary, detail)

@@ -121,10 +121,12 @@ func (r *OrgSettingsResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"Destroying the resource only removes it from state and changes nothing on the server: the " +
 			"server has no way to reset the settings, and several of their defaults come from the server's " +
 			"own environment (`ZO_DEFAULT_SCRAPE_INTERVAL`, the default theme colors). Until something " +
-			"is written to an organization's settings, the server does not store those defaults, so an " +
-			"unmanaged one can change when the server's environment does.\n\n" +
+			"is written to an organization's settings, the server does not store them and they follow its " +
+			"environment; the first write stores every setting, those included, and from then on they keep " +
+			"the stored value.\n\n" +
 			"`streaming_aggregation_enabled` and `min_auto_refresh_interval` are read-only: OpenObserve " +
-			"v1.2.0 ignores them on write, and takes them from its environment.",
+			"v1.2.0 ignores them on write. They come from the server's environment until the first write " +
+			"stores them as they were then.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:      true,

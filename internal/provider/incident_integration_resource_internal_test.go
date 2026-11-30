@@ -283,9 +283,14 @@ func TestIncidentIntegrationUpdate(t *testing.T) {
 	t.Parallel()
 	fake, client := newFakeIncidentIntegrations(t)
 	r := &IncidentIntegrationResource{client: client}
-	state, diags := createIncidentIntegration(t, r, incidentIntegrationPlan("tf_grafana"))
+	plan := incidentIntegrationPlan("tf_grafana")
+	plan.TokenRotationTrigger = types.StringValue("0")
+	state, diags := createIncidentIntegration(t, r, plan)
 	if diags.HasError() {
 		t.Fatalf("create: %v", diags)
+	}
+	if strings.Contains(strings.Join(fake.calls, ","), "/rotate") {
+		t.Errorf("create rotated the token: %v", fake.calls)
 	}
 
 	next := state
@@ -509,15 +514,68 @@ func TestIncidentIntegrationRotates(t *testing.T) {
 		want        bool
 	}{
 		{types.StringNull(), types.StringNull(), false},
-		{types.StringValue("1"), types.StringNull(), true},
+		{types.StringValue("1"), types.StringNull(), false},
 		{types.StringValue("1"), types.StringValue("1"), false},
 		{types.StringValue("2"), types.StringValue("1"), true},
 		{types.StringNull(), types.StringValue("1"), false},
 		{types.StringUnknown(), types.StringValue("1"), true},
+		{types.StringUnknown(), types.StringNull(), false},
 	}
 	for _, c := range cases {
 		if got := incidentIntegrationRotates(c.plan, c.state); got != c.want {
 			t.Errorf("rotates(%v, %v) = %v, want %v", c.plan, c.state, got, c.want)
 		}
+	}
+}
+
+// A changed trigger plans the token and the URL as unknown; a first value
+// does not.
+func TestIncidentIntegrationModifyPlan(t *testing.T) {
+	t.Parallel()
+	r := &IncidentIntegrationResource{}
+	state := incidentIntegrationPlan("tf_mp")
+	state.ID = types.StringValue("default/int1")
+	state.IntegrationID = types.StringValue("int1")
+	state.OrgID = types.StringValue("default")
+	state.Token = types.StringValue("o2iat_old")
+	state.URL = types.StringValue("/api/v2/default/incidents/events/o2iat_old")
+	for _, tc := range []struct {
+		prior, next types.String
+		unknown     bool
+	}{
+		{types.StringValue("1"), types.StringValue("2"), true},
+		{types.StringValue("1"), types.StringValue("1"), false},
+		{types.StringNull(), types.StringValue("1"), false},
+	} {
+		prior, next := state, state
+		prior.TokenRotationTrigger, next.TokenRotationTrigger = tc.prior, tc.next
+		p, s := tfValue(t, r, next), tfValue(t, r, prior)
+		resp := &resource.ModifyPlanResponse{Plan: tfsdk.Plan(p)}
+		r.ModifyPlan(context.Background(), resource.ModifyPlanRequest{Plan: tfsdk.Plan(p), State: s, Config: tfsdk.Config(p)}, resp)
+		var got IncidentIntegrationResourceModel
+		resp.Diagnostics.Append(resp.Plan.Get(context.Background(), &got)...)
+		if resp.Diagnostics.HasError() || got.Token.IsUnknown() != tc.unknown || got.URL.IsUnknown() != tc.unknown {
+			t.Errorf("%v -> %v: token %v url %v (%v)", tc.prior, tc.next, got.Token, got.URL, resp.Diagnostics)
+		}
+	}
+}
+
+// A refresh while incidents are switched off keeps the state with a warning.
+func TestIncidentIntegrationReadWhenDisabled(t *testing.T) {
+	t.Parallel()
+	fake, client := newFakeIncidentIntegrations(t)
+	r := &IncidentIntegrationResource{client: client}
+	state, diags := createIncidentIntegration(t, r, incidentIntegrationPlan("tf_off"))
+	if diags.HasError() {
+		t.Fatalf("create: %v", diags)
+	}
+	fake.mu.Lock()
+	fake.mode = "disabled"
+	fake.mu.Unlock()
+	st := tfValue(t, r, state)
+	resp := &resource.ReadResponse{State: st}
+	r.Read(context.Background(), resource.ReadRequest{State: st}, resp)
+	if resp.Diagnostics.HasError() || resp.Diagnostics.WarningsCount() != 1 || resp.State.Raw.IsNull() {
+		t.Errorf("read: %v", resp.Diagnostics)
 	}
 }

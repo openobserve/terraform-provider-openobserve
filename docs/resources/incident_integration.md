@@ -61,7 +61,7 @@ output "grafana_webhook_path" {
 - `enabled` (Boolean) Whether the integration accepts alerts. Defaults to `true`.
 - `org_id` (String) Organization identifier. Defaults to the provider's `org_id`.
 - `source_type` (String) What sends to the integration: `auto` (detect it from each payload, the default), `grafana`, `alertmanager` or `generic`. Changing it replaces the integration.
-- `token_rotation_trigger` (String) Any value; changing it to a new non-null value on an existing integration rotates `token`, and the old token stops working at once. A timestamp or a counter works well. It has no effect on create, and removing it does not rotate.
+- `token_rotation_trigger` (String) Any value; changing it from one value to another rotates `token`, and the old token stops working at once. A timestamp or a counter works well. Setting it where it had no value (on create, after an import, or when first added) only records it, and removing it does not rotate.
 
 ### Read-Only
 
@@ -80,8 +80,8 @@ The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/c
 # Incident integrations are imported as {org_id}/{integration_id}, or as a
 # bare {integration_id} in the provider's organization. The integration_id is
 # the `id` in GET /api/v2/{org_id}/incidents/integrations. The built-in
-# `default` integration cannot be imported. Setting token_rotation_trigger in
-# the configuration of an imported integration rotates its token on the next
-# apply.
+# `default` integration cannot be imported. A token_rotation_trigger in the
+# configuration is only recorded by the first apply after an import; changing
+# it after that rotates the token.
 terraform import openobserve_incident_integration.grafana default/3Mpd5JHco6brmK3yxNOlRM52l9e
 ```

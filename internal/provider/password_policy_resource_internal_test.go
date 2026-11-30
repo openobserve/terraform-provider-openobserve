@@ -292,3 +292,17 @@ func TestPasswordPolicyStricter(t *testing.T) {
 		t.Errorf("bounding an unbounded max_length is not stricter")
 	}
 }
+
+// A provider user flagged for a reset gets told so, not "permission denied".
+func TestPasswordPolicyResetRequiredDiag(t *testing.T) {
+	t.Parallel()
+	summary, detail := passwordPolicyErrorDiag("reading", &apiError{StatusCode: http.StatusForbidden,
+		Body: `{"code":"password_reset_required","message":"Password reset required"}`})
+	if !strings.Contains(summary, "reset its password") || !strings.Contains(detail, "root") {
+		t.Errorf("got %q / %q", summary, detail)
+	}
+	summary, _ = passwordPolicyErrorDiag("reading", &apiError{StatusCode: http.StatusForbidden, Body: "nope"})
+	if !strings.Contains(summary, "permission denied") {
+		t.Errorf("plain 403: %q", summary)
+	}
+}

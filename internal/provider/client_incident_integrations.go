@@ -211,3 +211,11 @@ func incidentIntegrationBodyHas(body string, subs ...string) bool {
 	}
 	return false
 }
+
+// isIncidentsDisabled reports whether err is the answer of a server that has
+// incidents switched off.
+func isIncidentsDisabled(err error) bool {
+	var apiErr *apiError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusForbidden &&
+		strings.Contains(apiErr.Body, "External alert sources not enabled")
+}

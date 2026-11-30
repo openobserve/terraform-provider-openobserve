@@ -171,7 +171,8 @@ func TestAlertCalibrationConfigUnavailable(t *testing.T) {
 	}
 }
 
-// Destroy while the feature is switched off drops the resource with a warning.
+// While the feature is switched off, a refresh keeps the state and a destroy
+// drops it, each with a warning.
 func TestAlertCalibrationConfigDeleteWhenDisabled(t *testing.T) {
 	t.Parallel()
 	fake, client := newFakeAlertCalibration(t)
@@ -184,6 +185,11 @@ func TestAlertCalibrationConfigDeleteWhenDisabled(t *testing.T) {
 	fake.mode = "disabled"
 	fake.mu.Unlock()
 	st := tfValue(t, r, state)
+	rr := &resource.ReadResponse{State: st}
+	r.Read(context.Background(), resource.ReadRequest{State: st}, rr)
+	if rr.Diagnostics.HasError() || rr.Diagnostics.WarningsCount() != 1 || rr.State.Raw.IsNull() {
+		t.Errorf("read while disabled: %v", rr.Diagnostics)
+	}
 	resp := &resource.DeleteResponse{State: st}
 	r.Delete(context.Background(), resource.DeleteRequest{State: st}, resp)
 	if resp.Diagnostics.HasError() || resp.Diagnostics.WarningsCount() != 1 {

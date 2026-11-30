@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 )
 
 // ---------------------------------------------------------------------------
@@ -110,6 +111,15 @@ func passwordPolicyErrorDiag(action string, err error) (string, string) {
 				"older release.\n\n" + err.Error()
 	}
 	var apiErr *apiError
+	if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusForbidden &&
+		strings.Contains(apiErr.Body, "password_reset_required") {
+		return "The provider's user must reset its password",
+			"OpenObserve refuses every request from the provider's user until it sets a new password: the " +
+				"password policy flagged it for a reset (a tightened policy, or an expired password under " +
+				"rotation_days). Sign in as that user and change the password, then update the provider's " +
+				"credentials. Root is never flagged, which is why the policy is best managed as root.\n\n" +
+				err.Error()
+	}
 	if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusForbidden {
 		return "Error " + action + " password policy: permission denied",
 			"OpenObserve answered 403. The password policy can only be managed on the meta organization " +

@@ -103,7 +103,9 @@ func (r *PasswordPolicyResource) Schema(_ context.Context, _ resource.SchemaRequ
 			"reuse prevention, account lockout and sign-in cookie lifetime. The policy is instance-wide: it is " +
 			"authored on the meta organization `_meta` and enforced in every organization.\n\n" +
 			"**Requires OpenObserve Enterprise v1.2.0 or later**, and a provider user who is root or an admin " +
-			"of `_meta`. An open-source or older server is refused with a diagnostic saying so.\n\n" +
+			"of `_meta`. An open-source or older server is refused with a diagnostic saying so. Manage it as " +
+			"root: any other native user, the provider's own included, can be flagged for a password reset " +
+			"or expire under rotation, and is then refused every request until it sets a new password.\n\n" +
 			"There is one policy per instance, which this resource adopts: the server replaces the whole " +
 			"policy on every write, so an attribute left out of the configuration is set to the server's " +
 			"default, not kept. Destroying the resource resets the policy to the server's defaults, which are " +

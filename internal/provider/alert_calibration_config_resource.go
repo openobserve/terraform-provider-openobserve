@@ -137,6 +137,15 @@ func (r *AlertCalibrationConfigResource) Read(ctx context.Context, req resource.
 		return
 	}
 	got, err := r.client.GetAlertCalibrationConfig(ctx, org)
+	if errors.Is(err, errAlertCalibrationDisabled) {
+		// Keep the last known state, so a refresh, and the destroy that
+		// follows it, do not fail while the feature is off.
+		resp.Diagnostics.AddWarning("Alert calibration is disabled on this server",
+			"OpenObserve answered 404 \"Alert calibration is disabled\", so the config of org "+org+" could not "+
+				"be refreshed and is kept as last read. Set O2_ALERT_CALIBRATION_ENABLED=true on the server to "+
+				"manage it.")
+		return
+	}
 	if err != nil {
 		summary, detail := alertCalibrationErrorDiag("reading", err)
 		resp.Diagnostics.AddError(summary, detail)
