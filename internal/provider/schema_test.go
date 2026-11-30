@@ -143,6 +143,7 @@ func TestExpectedResourcesAreRegistered(t *testing.T) {
 		"openobserve_oncall_team_channel",
 		"openobserve_oncall_team_member",
 		"openobserve_oncall_schedule",
+		"openobserve_oncall_escalation_policy",
 		"openobserve_organization",
 		"openobserve_regex_pattern",
 		"openobserve_report",

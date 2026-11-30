@@ -127,6 +127,7 @@ func (p *OpenObserveProvider) Resources(_ context.Context) []func() resource.Res
 		NewFleetTokenResource,
 		NewFleetSettingsResource,
 		NewOncallScheduleResource,
+		NewOncallEscalationPolicyResource,
 		NewFunctionResource,
 		NewPipelineDestinationResource,
 		NewPipelineResource,
