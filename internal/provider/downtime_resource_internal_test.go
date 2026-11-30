@@ -810,3 +810,12 @@ func TestDowntimeSpanAtMicroseconds(t *testing.T) {
 		t.Error("an end within the same microsecond must be refused")
 	}
 }
+
+func TestDowntimeErrorDiagStartedEdit(t *testing.T) {
+	t.Parallel()
+	err := &apiError{StatusCode: http.StatusConflict, Body: `{"code":409,"message":"This downtime already started. Only its end can change. Duplicate it to change the schedule."}`}
+	summary, detail := downtimeErrorDiag("updating", err)
+	if !strings.Contains(summary, "already started") || !strings.Contains(detail, "-replace") {
+		t.Fatalf("want a hint to replace the downtime, got %q / %q", summary, detail)
+	}
+}

@@ -86,8 +86,9 @@ resource "openobserve_composite_alert" "unmitigated_errors" {
   tags     = ["prod", "service:checkout"]
 }
 
-# A composite may reference another composite, one level deep. Deeper nesting
-# is rejected.
+# OpenObserve v1.2.0 lets a composite reference another composite, one level
+# deep. Later releases refuse a composite child (`child_is_composite`), so on
+# those, name the other composite's children directly instead.
 resource "openobserve_composite_alert" "checkout_unhealthy" {
   name         = "checkout-unhealthy"
   folder_id    = openobserve_folder.reliability.folder_id

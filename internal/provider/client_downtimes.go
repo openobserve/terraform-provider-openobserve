@@ -161,6 +161,13 @@ func downtimeErrorDiag(action string, err error) (string, string) {
 				"grants the `downtimes` resource, and write access to the downtime folder (`downtime_folders`) " +
 				"for a create or a move.\n\n" + err.Error()
 	}
+	if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusConflict &&
+		strings.Contains(apiErr.Body, "already started") {
+		return "Error " + action + " downtime: it already started",
+			"OpenObserve releases after v1.2.0 let a downtime that has started change only its end. To change " +
+				"the schedule, condition or SLO target, give the downtime a new resource address (or run " +
+				"`terraform apply -replace=...`), so it is replaced rather than edited.\n\n" + err.Error()
+	}
 	return "Error " + action + " downtime", err.Error()
 }
 
