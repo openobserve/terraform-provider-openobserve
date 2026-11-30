@@ -59,6 +59,7 @@ openobserve-terraform/
 │   ├── synthetics/               HTTP, TLS and browser checks with notification
 │   ├── downtimes/                one-time and recurring maintenance windows
 │   ├── oncall/                   a complete on-call team, paged by an alert
+│   ├── pipelines/                a pipeline with VRL functions and destinations
 │   ├── status-pages/             a status page built from a synthetic check
 │   ├── data-protection/          redacting a field and a local cipher key
 │   └── alert-library/            install the community library from its manifest
