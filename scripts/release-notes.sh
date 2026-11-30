@@ -42,6 +42,25 @@ notes="$(
 # Trim leading and trailing blank lines.
 notes="$(printf '%s\n' "$notes" | sed -e '/./,$!d' | sed -e :a -e '/^\n*$/{$d;N;};/\n$/ba')"
 
+# GitHub renders every newline in a release body as a line break, so join the
+# CHANGELOG's hard-wrapped lines back into paragraphs and list items. Headings,
+# table rows, code fences and blank lines are kept as they are, and nothing is
+# joined inside a fenced code block.
+notes="$(printf '%s\n' "$notes" | awk '
+	function flush() { if (buf != "") { print buf; buf = "" } }
+	/^```/ { flush(); print; fence = !fence; next }
+	fence { print; next }
+	/^[ \t]*$/ || /^#/ || /^\|/ { flush(); print; next }
+	/^[ \t]*([-*+]|[0-9]+\.)[ \t]/ { flush(); buf = $0; next }
+	{
+		line = $0
+		if (buf == "") { buf = line; next }
+		sub(/^[ \t]+/, "", line)
+		buf = buf " " line
+	}
+	END { flush() }
+')"
+
 if [[ -z "${notes//[$'\n\t ']/}" ]]; then
 	cat >&2 <<EOF
 release-notes: no CHANGELOG entry for $version.
