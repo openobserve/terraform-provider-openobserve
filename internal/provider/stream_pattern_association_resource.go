@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -186,6 +187,30 @@ func (r *StreamPatternAssociationResource) lookup(ctx context.Context, org strin
 	return findPatternAssociation(list, m.Field.ValueString(), m.PatternID.ValueString()), true, nil
 }
 
+// lookupSettled is lookup for an association that should be there: while the
+// stream exists, does not report it, and its pattern is still stored, it
+// reads again until settle runs out. The schema endpoint answers from the
+// node's own association map, which on a cluster can lag behind a write
+// another node handled.
+func (r *StreamPatternAssociationResource) lookupSettled(ctx context.Context, org string, m *StreamPatternAssociationResourceModel, settle time.Duration) (*PatternAssociationAPI, bool, error) {
+	deadline := time.Now().Add(settle)
+	for {
+		got, streamFound, err := r.lookup(ctx, org, m)
+		if err != nil || got != nil || !streamFound || time.Now().After(deadline) {
+			return got, streamFound, err
+		}
+		stored, lerr := r.client.StoredRegexPattern(ctx, org, m.PatternID.ValueString())
+		if lerr != nil || stored == nil {
+			return got, streamFound, nil
+		}
+		select {
+		case <-ctx.Done():
+			return got, streamFound, nil
+		case <-time.After(regexPatternPoll):
+		}
+	}
+}
+
 // patternAssociationWriteDiag explains an error from the settings endpoint.
 func patternAssociationWriteDiag(action string, m *StreamPatternAssociationResourceModel, err error) (string, string) {
 	var apiErr *apiError
@@ -237,8 +262,8 @@ func (r *StreamPatternAssociationResource) Create(ctx context.Context, req resou
 	id := patternAssociationResourceID(org, plan.StreamType.ValueString(), plan.StreamName.ValueString(),
 		plan.Field.ValueString(), plan.PatternID.ValueString())
 	if existing != nil {
-		// Adding it again would store a second row for the same field and
-		// pattern, which one later remove would not fully undo.
+		// It was made outside this resource. Adopting it silently would hide
+		// that; an import makes the takeover explicit.
 		resp.Diagnostics.AddError("Pattern association already exists",
 			fmt.Sprintf("Pattern %q is already applied to field %q of the %s (policy %s, %s). Import it "+
 				"with `terraform import <address> %s`, or remove it in the UI first.",
@@ -265,7 +290,7 @@ func (r *StreamPatternAssociationResource) Create(ctx context.Context, req resou
 // server accepted but does not report is an error: an open-source server
 // accepts the settings update and ignores pattern associations.
 func (r *StreamPatternAssociationResource) refresh(ctx context.Context, org string, m *StreamPatternAssociationResourceModel, diags *diag.Diagnostics) {
-	got, _, err := r.lookup(ctx, org, m)
+	got, _, err := r.lookupSettled(ctx, org, m, regexPatternSettle)
 	if err != nil {
 		summary, detail := regexPatternErrorDiag("reading", "stream pattern association", err)
 		diags.AddError(summary, detail)
@@ -298,7 +323,7 @@ func (r *StreamPatternAssociationResource) Read(ctx context.Context, req resourc
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	got, _, err := r.lookup(ctx, org, &state)
+	got, _, err := r.lookupSettled(ctx, org, &state, regexPatternReadSettle)
 	if err != nil {
 		summary, detail := regexPatternErrorDiag("reading", "stream pattern association", err)
 		resp.Diagnostics.AddError(summary, detail)

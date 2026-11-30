@@ -119,9 +119,15 @@ func isAssociationPatternNotFound(err error) bool {
 
 // regexPatternSettle bounds the wait for a pattern in the database to reach
 // the server's in-memory registry; regexPatternPoll is the retry interval.
+// On a cluster each node keeps its own registry and association map, fed by
+// watchers, so a node can also lag behind a write another node handled.
+// regexPatternUsageSettle is the shorter wait for a delete refused because a
+// lagging node still sees an association that was just removed.
 var (
-	regexPatternSettle = 30 * time.Second
-	regexPatternPoll   = 250 * time.Millisecond
+	regexPatternSettle      = 30 * time.Second
+	regexPatternUsageSettle = 10 * time.Second
+	regexPatternReadSettle  = 3 * time.Second
+	regexPatternPoll        = 250 * time.Millisecond
 )
 
 // retryWhileRegexPatternSettles calls fn until it succeeds, fails with an
@@ -129,7 +135,11 @@ var (
 // settle time runs out. A pending error is how the server answers while its
 // registry has not caught up with a pattern the database already holds.
 func (c *Client) retryWhileRegexPatternSettles(ctx context.Context, orgID, id string, pending func(error) bool, fn func() error) error {
-	deadline := time.Now().Add(regexPatternSettle)
+	return c.retryRegexPatternFor(ctx, orgID, id, regexPatternSettle, pending, fn)
+}
+
+func (c *Client) retryRegexPatternFor(ctx context.Context, orgID, id string, settle time.Duration, pending func(error) bool, fn func() error) error {
+	deadline := time.Now().Add(settle)
 	for {
 		err := fn()
 		if err == nil || !pending(err) {
@@ -230,9 +240,15 @@ func (c *Client) UpdateRegexPattern(ctx context.Context, orgID, id string, req r
 
 // DeleteRegexPattern deletes a pattern. A missing one is not an error.
 func (c *Client) DeleteRegexPattern(ctx context.Context, orgID, id string) error {
-	err := c.retryWhileRegexPatternSettles(ctx, orgID, id, isRegexPatternNotFound, func() error {
-		return c.do(ctx, http.MethodDelete, regexPatternPath(orgID, id), nil)
-	})
+	del := func() error { return c.do(ctx, http.MethodDelete, regexPatternPath(orgID, id), nil) }
+	err := c.retryWhileRegexPatternSettles(ctx, orgID, id, isRegexPatternNotFound, del)
+	if isRegexPatternInUse(err) {
+		// The node may not have seen associations removed a moment ago, as
+		// when Terraform removes them and then the pattern in one apply.
+		err = c.retryRegexPatternFor(ctx, orgID, id, regexPatternUsageSettle, func(e error) bool {
+			return isRegexPatternInUse(e) || isRegexPatternNotFound(e)
+		}, del)
+	}
 	if err == nil {
 		return nil
 	}

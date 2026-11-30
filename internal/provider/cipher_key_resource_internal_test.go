@@ -411,8 +411,9 @@ func TestCipherKeyValidateConfig(t *testing.T) {
 			m.Mechanism.Type = types.StringValue("tink_keyset")
 			m.Store.Local = types.StringValue("{}")
 		}, "mechanism.simple_algorithm"},
-		"local without value":  {func(m *CipherKeyResourceModel) { m.Store.Local = types.StringNull() }, "store.local"},
-		"local key not base64": {func(m *CipherKeyResourceModel) { m.Store.Local = types.StringValue("not base64!") }, "standard base64"},
+		"local without value":    {func(m *CipherKeyResourceModel) { m.Store.Local = types.StringNull() }, "store.local"},
+		"local key with newline": {func(m *CipherKeyResourceModel) { m.Store.Local = types.StringValue(testAesKey(0) + "\n") }, "line break"},
+		"local key not base64":   {func(m *CipherKeyResourceModel) { m.Store.Local = types.StringValue("not base64!") }, "standard base64"},
 		"local key too short": {func(m *CipherKeyResourceModel) {
 			m.Store.Local = types.StringValue(base64.StdEncoding.EncodeToString([]byte("short")))
 		}, "decodes to 5 bytes"},

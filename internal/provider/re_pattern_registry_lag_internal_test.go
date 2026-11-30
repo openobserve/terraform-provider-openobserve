@@ -7,8 +7,13 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
-// The test binary does not wait a real poll interval for a lagging registry.
-func init() { regexPatternPoll = time.Millisecond }
+// The test binary does not wait real intervals for a lagging registry.
+func init() {
+	regexPatternPoll = time.Millisecond
+	regexPatternSettle = 500 * time.Millisecond
+	regexPatternUsageSettle = 200 * time.Millisecond
+	regexPatternReadSettle = 100 * time.Millisecond
+}
 
 // While the server's registry has not caught up with a new pattern, the
 // association write is retried, a read falls back to the list, and a delete

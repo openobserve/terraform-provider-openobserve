@@ -84,7 +84,7 @@ resource "openobserve_cipher_key" "vault" {
 ### Required
 
 - `mechanism` (Attributes) How the key material is used. (see [below for nested schema](#nestedatt--mechanism))
-- `name` (String) Key name, unique within the organization; SQL functions refer to the key by it. It cannot contain `:` and cannot be `bulk`, which the server routes elsewhere. Changing it replaces the key.
+- `name` (String) Key name, unique within the organization; SQL functions refer to the key by it. It cannot contain `:` and cannot be `bulk` (a server route) or `__default__` (the org's system data key). Changing it replaces the key.
 - `store` (Attributes) Where the key material comes from. (see [below for nested schema](#nestedatt--store))
 
 ### Optional

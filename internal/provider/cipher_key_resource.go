@@ -138,11 +138,11 @@ func (r *CipherKeyResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 			"name": schema.StringAttribute{
 				Required: true,
 				Description: "Key name, unique within the organization; SQL functions refer to the key by it. " +
-					"It cannot contain `:` and cannot be `bulk`, which the server routes elsewhere. Changing it replaces the key.",
+					"It cannot contain `:` and cannot be `bulk` (a server route) or `__default__` (the org's system data key). Changing it replaces the key.",
 				Validators: []validator.String{
 					stringvalidator.LengthBetween(1, 256),
 					stringvalidator.RegexMatches(cipherKeyNameRe, "must not contain ':'; the server refuses it in a key name"),
-					stringvalidator.NoneOf("bulk"),
+					stringvalidator.NoneOf("bulk", "__default__"),
 				},
 				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
 			},
@@ -365,6 +365,9 @@ func (r *CipherKeyResource) ValidateConfig(ctx context.Context, req resource.Val
 // checkCipherKeyAesKey explains why a key is not a usable aes-256-siv key,
 // or returns "".
 func checkCipherKeyAesKey(key string) string {
+	if strings.ContainsAny(key, "\r\n") {
+		return "`store.local` contains a line break, which the server's base64 decoder refuses. Strip it, for example with `trimspace(file(...))`."
+	}
 	raw, err := base64.StdEncoding.DecodeString(key)
 	if err != nil {
 		return "`store.local` must be the key in standard base64 (with padding), as `openssl rand -base64 64 " +
