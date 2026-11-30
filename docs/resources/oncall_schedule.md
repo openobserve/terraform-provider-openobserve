@@ -6,8 +6,8 @@ description: |-
   Manages the schedule of an OpenObserve on-call team: its rotations, and in each rotation the shift rules that say who is on call when.
   Requires OpenObserve Enterprise v1.2.0 or later with on-call enabled (the default; O2_ONCALL_ENABLED=false turns it off).
   A team has exactly one schedule, so this resource is a singleton per team: creating it replaces whatever schedule the team has, including the Primary and Secondary rotations the server generates when the first members join, and every apply sends the whole schedule. Destroying it saves an empty schedule (no rotations); the server generates a default rotation again the next time a member is added to the team.
-  Every member of a shift rule must already be a member of the team: reference openobserve_oncall_team_member resources so Terraform adds them first. The server refuses a schedule that drops a rotation a hand-edited escalation policy or a current cover still names. An escalation policy the server generated itself is rewritten to page the new rotations instead.
-  Two things change the schedule outside Terraform and show as a diff on the next plan: adding a team member who is on no rotation while every rotation has a single unrestricted, priority-0 shift rule appends that member to each rotation, and removing a team member takes them off every shift rule.
+  Every member of a shift rule must already be a member of the team: reference openobserve_oncall_team_member resources so Terraform adds them first. The server refuses a schedule that drops a rotation a hand-edited escalation policy or a current or upcoming cover still names. An escalation policy the server generated itself is rewritten to page the new rotations instead.
+  Team membership changes the schedule outside Terraform, which shows as a diff on the next plan that the next apply undoes: adding a member to a team with no rotations makes the server generate a Primary rotation (and with two or more members a Secondary); adding one who is on no rotation while every rotation has a single unrestricted, priority-0 shift rule appends them to each rotation and re-anchors it; and removing a member takes them off every shift rule, re-anchors the rules they were on, and drops rules and rotations left with nobody. Put every team member on a rotation to keep the two in step.
 ---
 
 # openobserve_oncall_schedule (Resource)
@@ -18,9 +18,9 @@ Manages the schedule of an OpenObserve on-call team: its rotations, and in each 
 
 A team has exactly one schedule, so this resource is a singleton per team: creating it replaces whatever schedule the team has, including the `Primary` and `Secondary` rotations the server generates when the first members join, and every apply sends the whole schedule. Destroying it saves an empty schedule (no rotations); the server generates a default rotation again the next time a member is added to the team.
 
-Every member of a shift rule must already be a member of the team: reference `openobserve_oncall_team_member` resources so Terraform adds them first. The server refuses a schedule that drops a rotation a hand-edited escalation policy or a current cover still names. An escalation policy the server generated itself is rewritten to page the new rotations instead.
+Every member of a shift rule must already be a member of the team: reference `openobserve_oncall_team_member` resources so Terraform adds them first. The server refuses a schedule that drops a rotation a hand-edited escalation policy or a current or upcoming cover still names. An escalation policy the server generated itself is rewritten to page the new rotations instead.
 
-Two things change the schedule outside Terraform and show as a diff on the next plan: adding a team member who is on no rotation while every rotation has a single unrestricted, priority-0 shift rule appends that member to each rotation, and removing a team member takes them off every shift rule.
+Team membership changes the schedule outside Terraform, which shows as a diff on the next plan that the next apply undoes: adding a member to a team with no rotations makes the server generate a `Primary` rotation (and with two or more members a `Secondary`); adding one who is on no rotation while every rotation has a single unrestricted, priority-0 shift rule appends them to each rotation and re-anchors it; and removing a member takes them off every shift rule, re-anchors the rules they were on, and drops rules and rotations left with nobody. Put every team member on a rotation to keep the two in step.
 
 ## Example Usage
 
@@ -109,8 +109,8 @@ resource "openobserve_oncall_schedule" "payments" {
 ### Optional
 
 - `org_id` (String) Organization identifier. Defaults to the provider's `org_id`.
-- `rotation` (Block List) A rotation: one position that resolves to exactly one person at any instant (two people on call at once is two rotations). Order matters: when the server generated the team's escalation policy, it pages the first rotation as primary and the second as secondary. With no `rotation` block the team's schedule is empty and pages nobody by rotation. (see [below for nested schema](#nestedblock--rotation))
-- `timezone` (String) IANA timezone the shift rules are read in, such as `Europe/Berlin`: handovers keep their local wall-clock time across daylight saving changes, and restrictions are local times. Leave it unset to follow the team's timezone: the plan takes the team's current one, and when the team's timezone changes the server moves a schedule that was in the old one along with it. A schedule with a timezone set here stays in it whatever the team's timezone.
+- `rotation` (Block List) A rotation: one position that resolves to exactly one person at any instant (two people on call at once is two rotations). Order matters: when the server generated the team's escalation policy, it pages the first rotation as primary and the second as secondary. With no `rotation` block the team's schedule is empty and pages nobody by rotation, until the server generates a default rotation when a member is next added to the team. (see [below for nested schema](#nestedblock--rotation))
+- `timezone` (String) IANA timezone the shift rules are read in, such as `Europe/Berlin`: handovers keep their local wall-clock time across daylight saving changes, and restrictions are local times. Leave it unset to follow the team's timezone: the plan takes the team's current one, and when the team's timezone changes the server moves a schedule that was in the old one along with it. A timezone set here that differs from the team's stays put when the team's changes; one equal to the team's old timezone is moved by the server too, which shows as a diff that the next apply undoes.
 
 ### Read-Only
 

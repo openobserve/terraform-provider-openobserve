@@ -49,7 +49,6 @@ var (
 	oncallWeekdays          = []string{"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
 	oncallStartTimeRE       = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
 	oncallEndTimeRE         = regexp.MustCompile(`^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$`)
-	oncallNotBlankRE        = regexp.MustCompile(`\S`)
 	oncallRestrictionAttrTy = map[string]attr.Type{
 		"days":       types.SetType{ElemType: types.StringType},
 		"start_time": types.StringType,
@@ -134,11 +133,16 @@ func (r *OncallScheduleResource) Schema(_ context.Context, _ resource.SchemaRequ
 			"a member is added to the team.\n\n" +
 			"Every member of a shift rule must already be a member of the team: reference " +
 			"`openobserve_oncall_team_member` resources so Terraform adds them first. The server refuses a " +
-			"schedule that drops a rotation a hand-edited escalation policy or a current cover still names. " +
+			"schedule that drops a rotation a hand-edited escalation policy or a current or upcoming cover " +
+			"still names. " +
 			"An escalation policy the server generated itself is rewritten to page the new rotations instead.\n\n" +
-			"Two things change the schedule outside Terraform and show as a diff on the next plan: adding a team " +
-			"member who is on no rotation while every rotation has a single unrestricted, priority-0 shift rule " +
-			"appends that member to each rotation, and removing a team member takes them off every shift rule.",
+			"Team membership changes the schedule outside Terraform, which shows as a diff on the next plan that " +
+			"the next apply undoes: adding a member to a team with no rotations makes the server generate a " +
+			"`Primary` rotation (and with two or more members a `Secondary`); adding one who is on no rotation " +
+			"while every rotation has a single unrestricted, priority-0 shift rule appends them to each rotation " +
+			"and re-anchors it; and removing a member takes them off every shift rule, re-anchors the rules they " +
+			"were on, and drops rules and rotations left with nobody. Put every team member on a rotation to keep " +
+			"the two in step.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:      true,
@@ -166,8 +170,9 @@ func (r *OncallScheduleResource) Schema(_ context.Context, _ resource.SchemaRequ
 				Description: "IANA timezone the shift rules are read in, such as `Europe/Berlin`: handovers keep their " +
 					"local wall-clock time across daylight saving changes, and restrictions are local times. Leave it " +
 					"unset to follow the team's timezone: the plan takes the team's current one, and when the team's " +
-					"timezone changes the server moves a schedule that was in the old one along with it. A schedule " +
-					"with a timezone set here stays in it whatever the team's timezone.",
+					"timezone changes the server moves a schedule that was in the old one along with it. A timezone set " +
+					"here that differs from the team's stays put when the team's changes; one equal to the team's " +
+					"old timezone is moved by the server too, which shows as a diff that the next apply undoes.",
 				Validators: []validator.String{stringvalidator.LengthAtLeast(1)},
 			},
 		},
@@ -176,7 +181,8 @@ func (r *OncallScheduleResource) Schema(_ context.Context, _ resource.SchemaRequ
 				Description: "A rotation: one position that resolves to exactly one person at any instant (two people " +
 					"on call at once is two rotations). Order matters: when the server generated the team's " +
 					"escalation policy, it pages the first rotation as primary and the second as secondary. With " +
-					"no `rotation` block the team's schedule is empty and pages nobody by rotation.",
+					"no `rotation` block the team's schedule is empty and pages nobody by rotation, until the server " +
+					"generates a default rotation when a member is next added to the team.",
 				NestedObject: schema.NestedBlockObject{
 					Attributes: map[string]schema.Attribute{
 						"id": schema.StringAttribute{
@@ -196,7 +202,7 @@ func (r *OncallScheduleResource) Schema(_ context.Context, _ resource.SchemaRequ
 							Description: "Name shown on pages and in the UI, at most 64 characters.",
 							Validators: []validator.String{
 								stringvalidator.UTF8LengthBetween(1, oncallRotationMaxNameChars),
-								stringvalidator.RegexMatches(oncallNotBlankRE, "must not be blank"),
+								oncallNotBlankValidator{},
 							},
 						},
 					},
@@ -225,7 +231,7 @@ func oncallShiftRuleBlock() schema.ListNestedBlock {
 					Computed:    true,
 					Default:     stringdefault.StaticString(oncallDefaultShiftRuleName),
 					Description: "Name shown on the calendar. Defaults to `Base`.",
-					Validators:  []validator.String{stringvalidator.RegexMatches(oncallNotBlankRE, "must not be blank")},
+					Validators:  []validator.String{oncallNotBlankValidator{}},
 				},
 				"members": schema.ListAttribute{
 					ElementType: types.StringType,
@@ -235,7 +241,7 @@ func oncallShiftRuleBlock() schema.ListNestedBlock {
 						"member of the team, and appear once (ignoring case). The server stores them as written.",
 					Validators: []validator.List{
 						listvalidator.SizeAtLeast(1),
-						listvalidator.ValueStringsAre(stringvalidator.RegexMatches(oncallNotBlankRE, "must not be blank")),
+						listvalidator.ValueStringsAre(oncallNotBlankValidator{}),
 					},
 				},
 				"shift_length": schema.StringAttribute{
@@ -437,16 +443,18 @@ func validateOncallShiftRule(ctx context.Context, p path.Path, rule *oncallShift
 			complete = false
 			continue
 		}
-		window, ok := oncallWindowFromModel(ctx, res, diags)
-		if !ok {
-			complete = false
-			continue
-		}
-		if window.StartMinute == window.EndMinute {
+		start, startOK := parseOncallClock(res.StartTime)
+		end, endOK := parseOncallClock(res.EndTime)
+		if startOK && endOK && start == end {
 			diags.AddAttributeError(p.AtName("restriction").AtListIndex(k).AtName("end_time"), "Empty restriction",
 				fmt.Sprintf("`start_time` and `end_time` are both %s, so the window covers no instant at all. For "+
 					"a whole day, use `start_time = \"00:00\"` and `end_time = \"24:00\"`, or leave the restriction out.",
 					res.StartTime.ValueString()))
+		}
+		window, ok := oncallWindowFromModel(ctx, res, diags)
+		if !ok {
+			complete = false
+			continue
 		}
 		spec.restrictions = append(spec.restrictions, window)
 	}
@@ -583,7 +591,7 @@ func oncallKnownObjects[T any](ctx context.Context, list types.List, diags *diag
 // nothing else changes, the planned timezone would stay what the state holds,
 // which differs from the team's after `timezone` is removed from the
 // configuration, or after an import of a schedule kept in another zone; the
-// team's timezone is planned instead.
+// timezone is planned as unknown, and the PUT leaves it out.
 func (r *OncallScheduleResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
 	if req.Plan.Raw.IsNull() || req.State.Raw.IsNull() || r.client == nil {
 		return
@@ -608,8 +616,10 @@ func (r *OncallScheduleResource) ModifyPlan(ctx context.Context, req resource.Mo
 			"The plan keeps the schedule's current timezone. "+err.Error())
 		return
 	}
+	// Unknown rather than the team's value: the PUT then leaves the timezone
+	// out, so the server applies the team's timezone as it is at apply time.
 	if teamTZ != "" && teamTZ != plan.Timezone.ValueString() {
-		resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("timezone"), types.StringValue(teamTZ))...)
+		resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("timezone"), types.StringUnknown())...)
 	}
 }
 
@@ -720,7 +730,7 @@ func (r *OncallScheduleResource) Delete(ctx context.Context, req resource.Delete
 			"Destroying this resource saves the team's schedule with no rotations, and the server refused: "+
 				oncallScheduleMessage(apiErr.Body)+"\n\nChange the team's escalation policy (for example the "+
 				"`openobserve_oncall_escalation_policy` resource) so it pages no rotation of this schedule, and "+
-				"delete any current override covering one, then apply again. To stop managing the schedule "+
+				"delete any current or upcoming override covering one, then apply again. To stop managing the schedule "+
 				"without changing it, run `terraform state rm` on this resource instead.\n\n"+err.Error())
 		return
 	}
@@ -924,8 +934,11 @@ func applyOncallScheduleToModel(ctx context.Context, s *OncallScheduleAPI, m *On
 				days := types.SetNull(types.StringType)
 				if len(w.Days) > 0 {
 					names := make([]attr.Value, 0, len(w.Days))
+					seen := map[int64]bool{}
 					for _, d := range w.Days {
-						if d >= 0 && int(d) < len(oncallWeekdays) {
+						// The server does not refuse a repeated day; a set holds it once.
+						if d >= 0 && int(d) < len(oncallWeekdays) && !seen[d] {
+							seen[d] = true
 							names = append(names, types.StringValue(oncallWeekdays[d]))
 						}
 					}
@@ -1038,5 +1051,22 @@ func (oncallDurationValidator) ValidateString(_ context.Context, req validator.S
 	if _, err := parseOncallDuration(req.ConfigValue.ValueString()); err != nil {
 		resp.Diagnostics.AddAttributeError(req.Path, "Invalid shift length", err.Error()+
 			". Use a Go duration: h, m, s, ms and us are units, days are not, so a week is 168h.")
+	}
+}
+
+// oncallNotBlankValidator refuses a value that is only whitespace, which the
+// server trims to nothing and refuses.
+type oncallNotBlankValidator struct{}
+
+func (oncallNotBlankValidator) Description(context.Context) string { return "must not be blank" }
+
+func (v oncallNotBlankValidator) MarkdownDescription(ctx context.Context) string {
+	return v.Description(ctx)
+}
+
+func (oncallNotBlankValidator) ValidateString(_ context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if knownAndSet(req.ConfigValue) && strings.TrimSpace(req.ConfigValue.ValueString()) == "" {
+		resp.Diagnostics.AddAttributeError(req.Path, "Blank value",
+			"The server trims this value and refuses it when nothing is left; give it some visible text.")
 	}
 }

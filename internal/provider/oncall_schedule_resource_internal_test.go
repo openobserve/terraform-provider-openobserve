@@ -489,14 +489,20 @@ func TestOncallScheduleErrors(t *testing.T) {
 	if !diags.HasError() || !strings.Contains(diags.Errors()[0].Summary(), "Enterprise v1.2.0") {
 		t.Errorf("disabled: %v", diags)
 	}
-	summary, _ := oncallScheduleErrorDiag("reading", oncallScheduleClassify(&apiError{StatusCode: 403, Body: `{"code":403,"message":"Not Supported"}`}))
-	if !strings.Contains(summary, "Enterprise") {
-		t.Errorf("open source: %q", summary)
+	for _, e := range []*apiError{
+		{StatusCode: 404, Body: "Organization not found"},
+		{StatusCode: 403, Body: `{"code":403,"message":"Not Supported"}`},
+	} {
+		summary, _ := oncallScheduleErrorDiag("reading", oncallScheduleClassify(e))
+		if !strings.Contains(summary, "Enterprise") {
+			t.Errorf("%d: %q", e.StatusCode, summary)
+		}
 	}
 }
 
-// An unset timezone follows the team: with nothing else to change, the plan
-// moves it to the team's timezone; a set one is left alone.
+// An unset timezone follows the team: with nothing else to change, a state
+// in another timezone is planned as unknown, so the PUT leaves it out; a set
+// one, and one for a team that is gone, are left alone.
 func TestOncallScheduleModifyPlanTimezone(t *testing.T) {
 	t.Parallel()
 	_, client := newFakeOncall(t)
@@ -506,13 +512,18 @@ func TestOncallScheduleModifyPlanTimezone(t *testing.T) {
 		t.Fatalf("create: %v", diags)
 	}
 	state.Timezone = types.StringValue("Europe/Berlin")
+	gone := state
+	gone.TeamID = types.StringValue("gone")
 	for name, tc := range map[string]struct {
-		config types.String
-		want   string
+		state       OncallScheduleResourceModel
+		config      types.String
+		wantUnknown bool
 	}{
-		"unset": {types.StringNull(), "Asia/Kolkata"},
-		"set":   {types.StringValue("Europe/Berlin"), "Europe/Berlin"},
+		"unset":     {state, types.StringNull(), true},
+		"set":       {state, types.StringValue("Europe/Berlin"), false},
+		"team gone": {gone, types.StringNull(), false},
 	} {
+		state := tc.state
 		config := state
 		config.ID, config.OrgID, config.Timezone = types.StringNull(), types.StringNull(), tc.config
 		s, p, c := tfValue(t, r, state), tfValue(t, r, state), tfValue(t, r, config)
@@ -523,8 +534,8 @@ func TestOncallScheduleModifyPlanTimezone(t *testing.T) {
 		}
 		var tz types.String
 		resp.Plan.GetAttribute(context.Background(), path.Root("timezone"), &tz)
-		if tz.ValueString() != tc.want {
-			t.Errorf("%s: planned timezone %v, want %s", name, tz, tc.want)
+		if tz.IsUnknown() != tc.wantUnknown || (!tc.wantUnknown && tz.ValueString() != "Europe/Berlin") {
+			t.Errorf("%s: planned timezone %v, want unknown %v", name, tz, tc.wantUnknown)
 		}
 	}
 }
@@ -584,6 +595,18 @@ func TestOncallScheduleValidateConfig(t *testing.T) {
 			oncallRule(base()), with(func(r *testRule) { r.name = "Over"; r.priority = 1 }))), ""},
 		"unknown rotation is skipped": {types.ListValueMust(types.ObjectType{AttrTypes: oncallRotationAttrTy},
 			[]attr.Value{types.ObjectUnknown(oncallRotationAttrTy)}), ""},
+		"unknown anchor skips the tie check": {oncallRotations(oncallRotation("p", "P",
+			oncallRule(base()), oncallRuleWith(base(), "anchor", types.StringUnknown()))), ""},
+		"unknown anchor still checks members": {oncallRotations(oncallRotation("p", "P",
+			oncallRuleWith(with(func(r *testRule) { r.members = []string{"a@x.io", "A@X.IO"} }),
+				"anchor", types.StringUnknown()))), "Duplicate shift rule member"},
+		"unknown days still check an empty window": {oncallRotations(oncallRotation("p", "P",
+			with(func(r *testRule) {
+				r.restrictions = []attr.Value{types.ObjectValueMust(oncallRestrictionAttrTy, map[string]attr.Value{
+					"days": types.SetUnknown(types.StringType), "start_time": types.StringValue("09:00"),
+					"end_time": types.StringValue("09:00"),
+				})}
+			}))), "Empty restriction"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -682,4 +705,18 @@ func oncallKnownObjectsAttrs(l types.List) []map[string]attr.Value {
 		out = append(out, el.(types.Object).Attributes())
 	}
 	return out
+}
+
+// oncallRuleWith returns a shift rule with one attribute replaced.
+func oncallRuleWith(rule any, name string, v attr.Value) attr.Value {
+	var obj types.Object
+	switch r := rule.(type) {
+	case testRule:
+		obj = oncallRule(r).(types.Object)
+	case attr.Value:
+		obj = r.(types.Object)
+	}
+	attrs := obj.Attributes()
+	attrs[name] = v
+	return types.ObjectValueMust(oncallShiftRuleAttrTy, attrs)
 }

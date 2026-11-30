@@ -15,9 +15,10 @@ import (
 //
 // A team's schedule is a singleton: GET and PUT /api/{org_id}/oncall/teams/
 // {team_id}/schedule, an OpenObserve Enterprise v1.2.0 feature that is on
-// unless the server runs with O2_ONCALL_ENABLED=false. With on-call off the
-// routes are not registered at all (404); an open-source build answers 403
-// "Not Supported".
+// unless the server runs with O2_ONCALL_ENABLED=false. An open-source build,
+// a server with on-call off, and a release before v1.2.0 do not register the
+// routes at all and answer 404; a 403 "Not Supported" is handled the same way
+// in case a build ever registers them without the enterprise handlers.
 //
 // The PUT replaces the whole schedule: rotations absent from the body are
 // removed. The GET answers 200 with `null` when the team has no schedule,

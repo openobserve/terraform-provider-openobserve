@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
@@ -97,8 +98,8 @@ func (d *OncallSchedulePresetsDataSource) Read(ctx context.Context, req datasour
 	presets, err := d.client.ListOncallSchedulePresets(ctx, org)
 	if err != nil {
 		summary, detail := oncallScheduleErrorDiag("reading", err)
-		if summary == "Error reading on-call schedule" {
-			summary = "Error reading on-call schedule presets"
+		if !errors.Is(err, errOncallScheduleUnavailable) {
+			summary, detail = "Error reading on-call schedule presets", err.Error()
 		}
 		resp.Diagnostics.AddError(summary, detail)
 		return
