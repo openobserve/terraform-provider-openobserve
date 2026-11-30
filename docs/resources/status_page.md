@@ -118,7 +118,7 @@ output "status_page_url" {
 - `logo_img` (String) Logo, as a base64-encoded image (for example `filebase64("logo.png")`). Enterprise only.
 - `noindex` (Boolean) Ask search engines not to index the page. Defaults to `true`.
 - `org_id` (String) Organization identifier. Defaults to the provider's `org_id`.
-- `password` (String, Sensitive) Password that unlocks the page when `visibility = "password"`. The server stores only a hash and never returns it, so a password changed outside Terraform is not detected; one removed outside Terraform is. Removing it from the configuration clears it.
+- `password` (String, Sensitive) Password that unlocks the page when `visibility = "password"`. The server stores only a hash and never returns it, so a password changed outside Terraform is not detected; one added or removed outside Terraform is. Removing it from the configuration clears it.
 - `show_response_time` (Boolean) Show response times. Defaults to `false`.
 - `show_timeline_bars` (Boolean) Show each component's 90-day timeline. Defaults to `true`.
 - `show_uptime_percent` (Boolean) Show each component's uptime percentage. Defaults to `true`.

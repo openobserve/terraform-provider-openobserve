@@ -771,3 +771,52 @@ func TestStatusPageLogoNotClearedOnOpenSource(t *testing.T) {
 		t.Errorf("want a not-cleared diagnostic, got %v", diags)
 	}
 }
+
+// A password set outside Terraform reads back as "", so a configuration
+// without one plans to clear it.
+func TestStatusPageReadNoticesAddedPassword(t *testing.T) {
+	t.Parallel()
+	fake, client := newFakeStatusPages(t)
+	r := &StatusPageResource{client: client}
+	state, diags := createStatusPage(t, r, basicStatusPage())
+	if diags.HasError() {
+		t.Fatalf("create: %v", diags)
+	}
+	fake.pages["id1"]["password_set"] = true
+	st := tfValue(t, r, state)
+	resp := &resource.ReadResponse{State: st}
+	r.Read(context.Background(), resource.ReadRequest{State: st}, resp)
+	if got := statusPageStateOf(t, resp.State); got.Password.IsNull() || got.Password.ValueString() != "" {
+		t.Errorf("an unmanaged password must read back as \"\", got %v", got.Password)
+	}
+}
+
+// ModifyPlan gives each planned component the id of the prior component
+// with the same name, and leaves a new one unknown.
+func TestStatusPageModifyPlanCarriesComponentIDs(t *testing.T) {
+	t.Parallel()
+	r := &StatusPageResource{}
+	state := basicStatusPage()
+	state.ID, state.StatusPageID, state.OrgID = types.StringValue("default/p"), types.StringValue("p"), types.StringValue("default")
+	state.Slug, state.PublicURL = types.StringValue("s"), types.StringValue("u")
+	state.Components = types.ListValueMust(statusPageComponentObjTy, []attr.Value{
+		statusPageComponent("a", "API", "c1"), statusPageComponent("w", "Web"),
+	})
+	plan := state
+	plan.Components = types.ListValueMust(statusPageComponentObjTy, []attr.Value{
+		statusPageComponent("", "Web"), statusPageComponent("", "DB"), statusPageComponent("", "API", "c1"),
+	})
+	p, s := tfValue(t, r, plan), tfValue(t, r, state)
+	resp := &resource.ModifyPlanResponse{Plan: tfsdk.Plan(p)}
+	r.ModifyPlan(context.Background(), resource.ModifyPlanRequest{Plan: tfsdk.Plan(p), State: s, Config: tfsdk.Config(p)}, resp)
+	if resp.Diagnostics.HasError() {
+		t.Fatalf("modify plan: %v", resp.Diagnostics)
+	}
+	var got StatusPageResourceModel
+	resp.Plan.Get(context.Background(), &got)
+	var comps []StatusPageComponentModel
+	got.Components.ElementsAs(context.Background(), &comps, false)
+	if comps[0].ID.ValueString() != "w" || !comps[1].ID.IsUnknown() || comps[2].ID.ValueString() != "a" {
+		t.Errorf("planned ids: %v %v %v", comps[0].ID, comps[1].ID, comps[2].ID)
+	}
+}

@@ -77,7 +77,7 @@ output "verification_record" {
 - `txt_value` (String) Value of the DNS TXT record that proves ownership. The server stops returning it once the domain is verified; the provider keeps the value it was given.
 - `verification_failure_reason` (String) Why the last check failed: `record_missing`, `value_mismatch` or `dns_resolution_failed`. Null unless `verification_state` is `failed`.
 - `verification_state` (String) `pending`, `verified` or `failed`, as of the last refresh.
-- `verified_at` (String) When the domain was verified, in RFC 3339. Null until then.
+- `verified_at` (String) When the server last found the TXT record, in RFC 3339. Null until it first does. A verified domain whose record later disappears goes back to `failed`.
 
 ## Import
 

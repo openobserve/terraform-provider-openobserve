@@ -127,8 +127,9 @@ func (r *StatusPageDomainResource) Schema(_ context.Context, _ resource.SchemaRe
 					"`dns_resolution_failed`. Null unless `verification_state` is `failed`.",
 			},
 			"verified_at": schema.StringAttribute{
-				Computed:    true,
-				Description: "When the domain was verified, in RFC 3339. Null until then.",
+				Computed: true,
+				Description: "When the server last found the TXT record, in RFC 3339. Null until it first " +
+					"does. A verified domain whose record later disappears goes back to `failed`.",
 			},
 			"last_checked_at": schema.StringAttribute{
 				Computed:    true,
@@ -212,7 +213,7 @@ func (r *StatusPageDomainResource) Read(ctx context.Context, req resource.ReadRe
 
 // Update is never called: every argument requires replacement.
 func (r *StatusPageDomainResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	resp.Diagnostics.Append(resp.State.Set(ctx, req.Plan.Raw)...)
+	resp.State.Raw = req.Plan.Raw
 }
 
 func (r *StatusPageDomainResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

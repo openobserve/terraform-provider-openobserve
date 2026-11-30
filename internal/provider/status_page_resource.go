@@ -155,7 +155,7 @@ func (r *StatusPageResource) Schema(_ context.Context, _ resource.SchemaRequest,
 				Sensitive: true,
 				Description: "Password that unlocks the page when `visibility = \"password\"`. The server stores " +
 					"only a hash and never returns it, so a password changed outside Terraform is not detected; " +
-					"one removed outside Terraform is. Removing it from the configuration clears it.",
+					"one added or removed outside Terraform is. Removing it from the configuration clears it.",
 				Validators: []validator.String{stringvalidator.LengthAtLeast(1)},
 			},
 			"noindex": schema.BoolAttribute{
@@ -301,8 +301,9 @@ func (r *StatusPageResource) ValidateConfig(ctx context.Context, req resource.Va
 // component with the same name, which is the id the update sends so the
 // server updates that component in place.
 func (r *StatusPageResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
-	// A replacement creates new components, so their ids stay unknown.
-	if req.Plan.Raw.IsNull() || req.State.Raw.IsNull() || len(resp.RequiresReplace) > 0 {
+	// A replacement is planned as a create (null prior state), so its new
+	// components keep unknown ids.
+	if req.Plan.Raw.IsNull() || req.State.Raw.IsNull() {
 		return
 	}
 	var plan, state StatusPageResourceModel
@@ -719,8 +720,15 @@ func (r *StatusPageResource) applyToModel(ctx context.Context, p *StatusPageAPI,
 	m.LogoImg = statusPageOptString(p.LogoImg)
 	m.FaviconImg = statusPageOptString(p.FaviconImg)
 	m.Visibility = types.StringValue(statusPageVisibilityName(p.Visibility))
-	if !p.PasswordSet {
+	// The password itself is never returned. One the server has but the
+	// state does not (set in the UI) is recorded as "", so a configuration
+	// without a password plans to clear it; one the state has but the server
+	// does not is dropped, so the configuration's password is set again.
+	switch {
+	case !p.PasswordSet:
 		m.Password = types.StringNull()
+	case m.Password.IsNull():
+		m.Password = types.StringValue("")
 	}
 	m.Noindex = types.BoolValue(p.Noindex)
 	m.ShowUptimePercent = types.BoolValue(p.ShowUptimePercent)
