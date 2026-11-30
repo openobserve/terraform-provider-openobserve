@@ -153,10 +153,10 @@ still above the level that fires it.
 - **`stream_name` and `stream_type` force replacement.** `stream_type`
   defaults to `logs`.
 - **`folder_id` moves the alert in place**, through the same call the UI uses.
-  On v1.2.0 that call also repoints the alert's OpenFGA folder relation. The
-  provider's own documentation warns that up to v1.2.0-rc1 it did not, so with
-  RBAC on an older server, folder permissions may still follow the old folder;
-  recreate the alert there if that matters.
+  From v1.2.0 that call also repoints the alert's OpenFGA folder relation, so
+  folder-based permissions follow the alert. Earlier releases did not, so with
+  RBAC on an older server the permissions stay with the old folder; recreate
+  the alert there if that matters.
 - **Tags must be lowercase and trimmed, and not empty** (`Tags must be
   lowercase and trimmed`, `Empty tag`). The server stores them that way, so
   anything else would read back changed.

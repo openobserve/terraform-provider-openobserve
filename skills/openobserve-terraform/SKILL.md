@@ -51,8 +51,11 @@ provider "openobserve" {
 
 Prefer the environment for credentials: `OPENOBSERVE_ENDPOINT`,
 `OPENOBSERVE_USERNAME`, `OPENOBSERVE_PASSWORD`, `OPENOBSERVE_ORG_ID`. Every
-resource takes an optional `org_id` that falls back to the provider's, and it is
-`RequiresReplace` everywhere because an object cannot move between organizations.
+resource except two takes an optional `org_id` that falls back to the
+provider's, and it is `RequiresReplace` because an object cannot move between
+organizations. The exceptions: `openobserve_organization` has no `org_id`, and
+`openobserve_password_policy` lives on the `_meta` organization, defaults to
+it, and accepts nothing else.
 
 The provider is published to both registries:
 
@@ -128,7 +131,10 @@ indistinguishable from a disabled feature. The provider detects this and says
 which it is.
 
 § Requires OpenObserve Enterprise: v1.1.0 or later for anomaly alerts,
-v1.2.0-rc1 or later for downtimes, v1.2.0 or later for the rest. On-call, fleet
+v1.2.0-rc1 or later for downtimes, and v1.2.0 or later for on-call, incident
+integrations, fleet, status page domains, the password policy and alert
+calibration. Regex patterns, pattern associations and cipher keys are older
+Enterprise features; the provider is tested against v1.2.0. On-call, fleet
 and alert calibration are on by default; incident integrations need
 `O2_INCIDENTS_ENABLED=true`. Against open source, an older release, or a server
 with the feature off, these return a diagnostic saying which.
