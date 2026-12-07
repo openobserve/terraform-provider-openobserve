@@ -39,6 +39,7 @@ type AlertTemplateDataSourceModel struct {
 	Title        types.String `tfsdk:"title"`
 	IsDefault    types.Bool   `tfsdk:"is_default"`
 	IsPrebuilt   types.Bool   `tfsdk:"is_prebuilt"`
+	Kind         types.String `tfsdk:"kind"`
 }
 
 func (d *AlertTemplateDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -57,6 +58,7 @@ func (d *AlertTemplateDataSource) Schema(_ context.Context, _ datasource.SchemaR
 			"title":       schema.StringAttribute{Computed: true, Description: "Email subject line, for email templates."},
 			"is_default":  schema.BoolAttribute{Computed: true, Description: "Whether this is the organization's default template."},
 			"is_prebuilt": schema.BoolAttribute{Computed: true, Description: "Whether the template is system-managed and read-only."},
+			"kind":        schema.StringAttribute{Computed: true, Description: "`custom` or `content`; null on servers older than OpenObserve v1.0.0."},
 		},
 	}
 }
@@ -95,6 +97,7 @@ func (d *AlertTemplateDataSource) Read(ctx context.Context, req datasource.ReadR
 	data.Title = types.StringValue(template.Title)
 	data.IsDefault = types.BoolValue(template.IsDefault != nil && *template.IsDefault)
 	data.IsPrebuilt = types.BoolValue(template.IsPrebuilt)
+	data.Kind = types.StringPointerValue(template.Kind)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
@@ -119,6 +122,7 @@ var alertTemplateAttrTypes = map[string]attr.Type{
 	"title":       types.StringType,
 	"is_default":  types.BoolType,
 	"is_prebuilt": types.BoolType,
+	"kind":        types.StringType,
 }
 
 func (d *AlertTemplatesDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -142,6 +146,7 @@ func (d *AlertTemplatesDataSource) Schema(_ context.Context, _ datasource.Schema
 						"title":       schema.StringAttribute{Computed: true, Description: "Email subject line."},
 						"is_default":  schema.BoolAttribute{Computed: true, Description: "Whether this is the default template."},
 						"is_prebuilt": schema.BoolAttribute{Computed: true, Description: "Whether the template is system-managed."},
+						"kind":        schema.StringAttribute{Computed: true, Description: "`custom` or `content`; null on servers older than OpenObserve v1.0.0."},
 					},
 				},
 			},
@@ -180,6 +185,7 @@ func (d *AlertTemplatesDataSource) Read(ctx context.Context, req datasource.Read
 			"title":       types.StringValue(t.Title),
 			"is_default":  types.BoolValue(t.IsDefault != nil && *t.IsDefault),
 			"is_prebuilt": types.BoolValue(t.IsPrebuilt),
+			"kind":        types.StringPointerValue(t.Kind),
 		}, &resp.Diagnostics))
 	}
 	list, diags := types.ListValue(types.ObjectType{AttrTypes: alertTemplateAttrTypes}, values)

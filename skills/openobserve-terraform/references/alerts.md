@@ -70,6 +70,16 @@ OpenObserve marks a template as the organization default when it is the only
 one, whatever you set. The provider treats the field as computed so this does
 not become permanent drift.
 
+### `kind`: custom or content (provider 1.9.0+)
+
+A `custom` template's `body` is sent to the destination as written. A
+`content` template's `body` is a content spec, a JSON object with at least a
+`title` (plus `body`, `fields`, `links`, `rows`), that the server renders into
+each destination's own message format.
+Unset, the server's kind is kept: `custom` on create, the stored kind on update.
+Before 1.9.0 the provider could not set it, so a Terraform-made template was
+always `custom`. Needs OpenObserve v1.0.0 or later.
+
 ### Destination `metadata` (provider 1.5.0+)
 
 A sensitive map of strings stored with a webhook (`http`) destination; other
