@@ -32,8 +32,11 @@ jobs:
   repair:
     name: Repair ${{ inputs.tag }}
     runs-on: ubuntu-latest
+    # Uses the signing key, so it runs in the same protected environment as
+    # the release job.
+    environment: release
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Download the published checksum and manifest assets
         env:
@@ -78,7 +81,7 @@ jobs:
       - name: Import GPG key
         if: steps.patch.outputs.changed == 'true'
         id: import_gpg
-        uses: crazy-max/ghaction-import-gpg@v6
+        uses: crazy-max/ghaction-import-gpg@e89d40939c28e39f97cf32126055eeae86ba74ec # v6.3.0
         with:
           gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
           passphrase: ${{ secrets.PASSPHRASE }}
