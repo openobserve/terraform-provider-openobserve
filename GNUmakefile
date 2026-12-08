@@ -38,7 +38,7 @@ fmt:
 
 .PHONY: docs
 docs:
-	tfplugindocs generate --provider-name openobserve
+	tfplugindocs generate --provider-name openobserve --tf-version 1.9.8
 
 .PHONY: tidy
 tidy:

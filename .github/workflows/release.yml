@@ -8,12 +8,21 @@ on:
 permissions:
   contents: write
 
+# Every action is pinned to the commit that built v1.8.0, and GoReleaser to the
+# exact version, so this job (the only one that sees the signing key) never
+# picks up a newly published action or tool. Update a pin deliberately, after
+# the new version has been out for a while.
+
 jobs:
   goreleaser:
     name: GoReleaser
     runs-on: ubuntu-latest
+    # Holds the signing key. In the repository settings, give the `release`
+    # environment required reviewers and keep GPG_PRIVATE_KEY and PASSPHRASE
+    # as secrets of this environment, so a tag alone cannot use the key.
+    environment: release
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, as used for v1.8.0
         with:
           fetch-depth: 0
 
@@ -23,23 +32,23 @@ jobs:
       - name: Require a CHANGELOG entry
         run: scripts/release-notes.sh "${GITHUB_REF_NAME}" release-notes.md
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5, as used for v1.8.0
         with:
           go-version-file: go.mod
           cache: true
 
       - name: Import GPG key
         id: import_gpg
-        uses: crazy-max/ghaction-import-gpg@v6
+        uses: crazy-max/ghaction-import-gpg@e89d40939c28e39f97cf32126055eeae86ba74ec # v6, as used for v1.8.0
         with:
           gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
           passphrase: ${{ secrets.PASSPHRASE }}
 
       - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@v6
+        uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6, as used for v1.8.0
         with:
           distribution: goreleaser
-          version: "~> v2"
+          version: "v2.20.3"
           args: release --clean --release-notes=release-notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

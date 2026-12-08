@@ -1,0 +1,18 @@
+version: 2
+updates:
+  # Keeps the pinned action commits current. The cooldown means a new release
+  # is only proposed once it has been public for a week, which is when a
+  # compromised release is usually caught.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
