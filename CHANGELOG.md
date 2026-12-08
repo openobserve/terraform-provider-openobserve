@@ -7,6 +7,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-08
+
+A maintenance release in response to the HashiCorp CI incident
+(HCSEC-2026-64), with documentation fixes. Nothing in the provider's behaviour changes.
+
+### Security
+
+- **This provider is not affected by the HashiCorp incident.** Its releases are
+  signed with OpenObserve's own key (`5844D404C08CD3ACE1AA535B06502F19920BF5DB`),
+  not a HashiCorp key, and every HashiCorp library compiled into it was
+  published in 2024. The signature and checksums of v1.8.0 were re-verified
+  against the key the Terraform Registry serves.
+- **The release pipeline is pinned.** Every GitHub Action is pinned to the
+  commit that built v1.8.0, GoReleaser to v2.20.3, and the CI tools
+  (golangci-lint, tfplugindocs, and the Terraform used to generate the docs)
+  to exact versions, so no newly published action or tool runs in the job
+  that holds the signing key. v1.8.1 was built with exactly the toolchain that
+  built v1.8.0.
+- **`SECURITY.md`** explains how to report a vulnerability, how to verify a
+  release by hand, and why to pin the provider version and commit
+  `.terraform.lock.hcl`.
+
+### Fixed
+
+- **The synthetics guide's HTTP example asserted nothing.** It used
+  `expect_status`, a key the server does not know and drops without an error.
+  HTTP checks assert through `assertions`, for example
+  `assertions = [{ field = "status_code", operator = "eq", value = 200 }]`.
+- **`ZO_SYNTHETICS_ENABLED` is on by default** since OpenObserve v1.2.0-rc1;
+  the README and the synthetics guide said it had to be set.
+- **Two attribute descriptions:** the example key in `openobserve_downtime`'s
+  `condition` is now `environment`, which a default organization knows, and
+  `openobserve_anomaly_alert`'s `folder_id` now says that from OpenObserve
+  v1.2.0 a move also carries the alert's folder permissions.
+
+### Changed
+
+- **The `openobserve-terraform` skill covers provider 1.8.0:** every resource
+  and data source, with new references for on-call, downtimes, anomaly
+  alerts, status pages and reports, data protection, fleet, and organization
+  settings, and new examples applied against OpenObserve Enterprise v1.2.0.
+
 ## [1.8.0] - 2026-11-30
 
 The biggest release yet: 22 new resources and 3 new data sources. On-call
@@ -987,7 +1029,8 @@ a stream or dashboard onto the new schema without touching the server.
 - Comprehensive examples for all resources and data sources
 - Apache 2.0 license
 
-[Unreleased]: https://github.com/openobserve/terraform-provider-openobserve/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/openobserve/terraform-provider-openobserve/compare/v1.8.1...HEAD
+[1.8.1]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.8.1
 [1.8.0]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.8.0
 [1.7.1]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.7.1
 [1.7.0]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.7.0
