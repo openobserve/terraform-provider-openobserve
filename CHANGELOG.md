@@ -17,14 +17,16 @@ A maintenance release in response to the HashiCorp CI incident
 - **This provider is not affected by the HashiCorp incident.** Its releases are
   signed with OpenObserve's own key (`5844D404C08CD3ACE1AA535B06502F19920BF5DB`),
   not a HashiCorp key, and every HashiCorp library compiled into it was
-  published in 2024. The signature and checksums of v1.8.0 were re-verified
+  published in 2024 or earlier. The signature and checksums of v1.8.0 were re-verified
   against the key the Terraform Registry serves.
 - **The release pipeline is pinned.** Every GitHub Action is pinned to the
   commit that built v1.8.0, GoReleaser to v2.20.3, and the CI tools
   (golangci-lint, tfplugindocs, and the Terraform used to generate the docs)
   to exact versions, so no newly published action or tool runs in the job
-  that holds the signing key. v1.8.1 was built with exactly the toolchain that
-  built v1.8.0.
+  that holds the signing key. v1.8.1 is built with the same actions,
+  GoReleaser and Go versions as v1.8.0. The release job also refuses a tag
+  whose commit is not on `main`, uses no shared build cache, and fails rather
+  than rewriting `go.mod` if it is not tidy.
 - **`SECURITY.md`** explains how to report a vulnerability, how to verify a
   release by hand, and why to pin the provider version and commit
   `.terraform.lock.hcl`.
