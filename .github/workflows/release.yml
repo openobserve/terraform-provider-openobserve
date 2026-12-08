@@ -9,18 +9,21 @@ permissions:
   contents: write
 
 # Every action is pinned to the commit that built v1.8.0, and GoReleaser to the
-# exact version that built it, so this job (the only one that sees the signing key) never
-# picks up a newly published action or tool. Update a pin deliberately, after
-# the new version has been out for a while.
+# exact version that built it, so the jobs that use the signing key (this one
+# and the manual checksum repair) never pick up a newly published action or
+# tool. Update a pin deliberately, after the new version has been out for a
+# while.
 
 jobs:
   goreleaser:
     name: GoReleaser
     runs-on: ubuntu-latest
     # Holds the signing key. In the repository settings, give the `release`
-    # environment required reviewers and a deployment policy that allows the
-    # `v*` tags, and keep GPG_PRIVATE_KEY and PASSPHRASE only as secrets of
-    # this environment, so nothing but an approved release can use the key.
+    # environment required reviewers and a deployment policy of "Selected
+    # branches and tags" with a tag rule `v*` (for this job) and a branch rule
+    # `main` (for the checksum repair, which runs from main). Keep
+    # GPG_PRIVATE_KEY and PASSPHRASE only as secrets of this environment, so
+    # nothing but an approved release can use the key.
     environment: release
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

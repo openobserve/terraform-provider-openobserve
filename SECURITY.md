@@ -20,8 +20,9 @@ does not hold the key yet, so `tofu init` does not check the signature; verify
 by hand or rely on a committed lock file there.) It is our own key: it is not a HashiCorp signing key, so a compromise of
 HashiCorp's release keys does not let anyone sign a build of this provider.
 
-To check a release by hand, import the key from the Terraform Registry and
-verify the checksums file and the archives:
+To check a release by hand, in an empty directory and with `gh` and `jq`
+installed, import the key from the Terraform Registry and verify the checksums
+file and the archives:
 
 ```shell
 curl -s https://registry.terraform.io/v1/providers/openobserve/openobserve/1.8.0/download/linux/amd64 \
