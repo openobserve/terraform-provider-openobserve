@@ -45,7 +45,7 @@ jobs:
       - name: Require a CHANGELOG entry
         run: scripts/release-notes.sh "${GITHUB_REF_NAME}" release-notes.md
 
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           # No shared cache in the job that holds the signing key.
