@@ -19,6 +19,9 @@ type AlertTemplateAPI struct {
 	IsPrebuilt   bool   `json:"isPrebuilt,omitempty"`
 	TemplateType string `json:"type"`
 	Title        string `json:"title"`
+	// Kind is "custom" or "content" (OpenObserve v1.0.0+). Left out of a write,
+	// the server picks custom on create and keeps the stored kind on update.
+	Kind *string `json:"kind,omitempty"`
 }
 
 // CreateAlertTemplate creates a template.

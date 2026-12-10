@@ -40,6 +40,7 @@ Read-Only:
 - `body` (String) Message body.
 - `is_default` (Boolean) Whether this is the default template.
 - `is_prebuilt` (Boolean) Whether the template is system-managed.
+- `kind` (String) `custom` or `content`; null on servers older than OpenObserve v1.0.0.
 - `name` (String) Template name.
 - `title` (String) Email subject line.
 - `type` (String) Channel the template renders for.

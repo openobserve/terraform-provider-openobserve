@@ -42,5 +42,6 @@ resource "openobserve_alert_destination" "webhook" {
 - `id` (String) Data source ID in the format `{org_id}/{name}`.
 - `is_default` (Boolean) Whether this is the organization's default template.
 - `is_prebuilt` (Boolean) Whether the template is system-managed and read-only.
+- `kind` (String) `custom` or `content`; null on servers older than OpenObserve v1.0.0.
 - `title` (String) Email subject line, for email templates.
 - `type` (String) Channel the template renders for.
