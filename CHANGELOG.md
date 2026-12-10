@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-09
+
+Alert templates can now be content templates, which OpenObserve renders into each
+destination's own message format.
+
 ### Added
 
 - **`kind` on `openobserve_alert_template`**, and on the `openobserve_alert_template`
@@ -1043,7 +1048,8 @@ a stream or dashboard onto the new schema without touching the server.
 - Comprehensive examples for all resources and data sources
 - Apache 2.0 license
 
-[Unreleased]: https://github.com/openobserve/terraform-provider-openobserve/compare/v1.8.1...HEAD
+[Unreleased]: https://github.com/openobserve/terraform-provider-openobserve/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.9.0
 [1.8.1]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.8.1
 [1.8.0]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.8.0
 [1.7.1]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.7.1
