@@ -111,12 +111,13 @@ func newRBACAlertServer(t *testing.T, s *rbacAlertServer) *Client {
 			}
 			// The get endpoint does not report the folder.
 			_ = json.NewEncoder(w).Encode(AlertAPI{
-				ID:             id,
-				Name:           "alert_" + id,
-				StreamType:     "logs",
-				StreamName:     "app",
-				QueryCondition: AlertQueryConditionAPI{QueryType: "sql", SQL: new(string)},
-				Destinations:   []string{"d"},
+				ID:                  id,
+				Name:                "alert_" + id,
+				StreamType:          "logs",
+				StreamName:          "app",
+				QueryCondition:      AlertQueryConditionAPI{QueryType: "sql", SQL: new(string)},
+				Destinations:        []string{"d"},
+				WarningDestinations: []string{"dw"},
 			})
 		default:
 			http.Error(w, "unexpected path "+r.URL.Path, http.StatusNotFound)
@@ -418,6 +419,7 @@ func TestAlertDataSourceByIDResolvesFolder(t *testing.T) {
 		Destinations:         types.SetNull(types.StringType),
 		Tags:                 types.SetNull(types.StringType),
 		RecoveryDestinations: types.SetNull(types.StringType),
+		WarningDestinations:  types.SetNull(types.StringType),
 	}
 	if diags := cfg.Set(ctx, &model); diags.HasError() {
 		t.Fatalf("building config: %v", diags)
@@ -434,6 +436,9 @@ func TestAlertDataSourceByIDResolvesFolder(t *testing.T) {
 	}
 	if got.FolderID.ValueString() != "team_a" {
 		t.Errorf("folder_id = %q, want team_a", got.FolderID.ValueString())
+	}
+	if !got.WarningDestinations.Equal(stringSet("dw")) {
+		t.Errorf("warning_destinations = %v, want [dw]", got.WarningDestinations)
 	}
 }
 

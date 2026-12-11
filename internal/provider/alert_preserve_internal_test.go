@@ -143,6 +143,7 @@ func storedAlert(notifyOnRecovery bool) map[string]any {
 func storedRecoveringAlert() map[string]any {
 	a := storedAlert(true)
 	a["recovery_destinations"] = []string{"d2"}
+	a["warning_destinations"] = []string{"dw"}
 	a["keep_firing_for"] = 120
 	a["suppress_repeats"] = true
 	a["runbook_url"] = "https://runbooks.example/high-errors"
@@ -174,6 +175,7 @@ func alertModel(description string, notifyOnRecovery types.Bool) AlertResourceMo
 		PendingPeriodSec:     types.Int64Value(0),
 		NotifyOnRecovery:     notifyOnRecovery,
 		RecoveryDestinations: types.SetNull(types.StringType),
+		WarningDestinations:  types.SetNull(types.StringType),
 		QueryCondition: &AlertQueryConditionModel{
 			QueryType:      types.StringValue("sql"),
 			SQL:            types.StringValue("SELECT count(*) AS total FROM app"),
@@ -222,7 +224,8 @@ func runAlertUpdate(t *testing.T, plannedRecovery, priorRecovery, configuredReco
 
 // Settings with no attribute survive an update, whatever the configuration
 // says about notify_on_recovery and on a real-time alert too, because the
-// whole-alert replace would otherwise clear them.
+// whole-alert replace would otherwise clear them. So does an unset
+// warning_destinations, which the server accepts on a real-time alert too.
 func TestAlertUpdateKeepsUnmanagedSettings(t *testing.T) {
 	t.Parallel()
 	cases := map[string]struct {
@@ -257,6 +260,10 @@ func TestAlertUpdateKeepsUnmanagedSettings(t *testing.T) {
 				if fake.get(testAlertPath)[k] != v {
 					t.Errorf("server lost %s across the update", k)
 				}
+			}
+			// Kept on a real-time alert too: the server accepts it there.
+			if dests, _ := fake.lastPut["warning_destinations"].([]any); len(dests) != 1 || dests[0] != "dw" {
+				t.Errorf("PUT warning_destinations: got %v, want the server's [dw]", fake.lastPut["warning_destinations"])
 			}
 		})
 	}

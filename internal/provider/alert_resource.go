@@ -115,6 +115,7 @@ type AlertResourceModel struct {
 	// The settings below are Optional+Computed with no default: unset, an
 	// update sends what the server holds. See keepUnmanagedSettings.
 	RecoveryDestinations types.Set                   `tfsdk:"recovery_destinations"`
+	WarningDestinations  types.Set                   `tfsdk:"warning_destinations"`
 	KeepFiringFor        types.Int64                 `tfsdk:"keep_firing_for"`
 	SuppressRepeats      types.Bool                  `tfsdk:"suppress_repeats"`
 	RunbookURL           types.String                `tfsdk:"runbook_url"`
@@ -264,9 +265,10 @@ func (r *AlertResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 			"alerts driven by `trigger_condition.frequency`.\n\n" +
 			"OpenObserve replaces the whole alert on update. Settings left unset are read from the server before " +
 			"each update and sent back unchanged, so a value set in the UI or through the API survives: " +
-			"`notify_on_recovery`, `recovery_destinations`, `keep_firing_for`, `suppress_repeats`, `runbook_url`, " +
-			"`oncall_team`, `destinations` and `query_condition.promql_rule_mode`, and the incident title template, " +
-			"which this resource does not manage yet. See `notify_on_recovery` for the cases where the server " +
+			"`notify_on_recovery`, `recovery_destinations`, `warning_destinations`, `keep_firing_for`, " +
+			"`suppress_repeats`, `runbook_url`, `oncall_team`, `destinations` and " +
+			"`query_condition.promql_rule_mode`, and the incident title template, which this resource does not " +
+			"manage yet. See `notify_on_recovery` for the cases where the server " +
 			"forces some of them off.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
@@ -404,7 +406,8 @@ func (r *AlertResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 					"While it is `true`, the server checks the recovery path on every save, update included, " +
 					"and refuses one it could not deliver, for example a PagerDuty destination with no " +
 					"integration key, or a platform destination whose template does not render a JSON object. " +
-					"An update that left the flag on can therefore fail on a destination that has not changed.\n\n" +
+					"The destinations checked include `warning_destinations`. An update that left the flag on " +
+					"can therefore fail on a destination that has not changed.\n\n" +
 					"The value is read again at apply time, so if it changed on the server after the plan was " +
 					"made (or the plan used `-refresh=false`), the update still sends the server's value. State " +
 					"records the planned value for that apply and picks up the server's on the next refresh, " +
@@ -424,8 +427,27 @@ func (r *AlertResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 				Description: "Destinations the recovery notification goes to, when it should not follow the firing. " +
 					"Empty sends it to the alert's own `destinations`. A PagerDuty, Opsgenie or ServiceNow " +
 					"destination recovers by closing the ticket its own firing opened, so the server refuses one " +
-					"here unless it is also in `destinations`, where it already receives the recovery.\n\n" +
+					"here unless it is also in `destinations` or `warning_destinations`, where it already " +
+					"receives the recovery.\n\n" +
 					"Needs `notify_on_recovery = true`, and is not accepted on a real-time alert. " + keepServerValueDoc,
+			},
+			"warning_destinations": schema.SetAttribute{
+				Optional:      true,
+				Computed:      true,
+				ElementType:   types.StringType,
+				PlanModifiers: []planmodifier.Set{setplanmodifier.UseStateForUnknown()},
+				Description: "Destinations the warning level notifies instead of `destinations`, so warnings can go " +
+					"to a chat channel while critical keeps paging. Empty, the default, sends every level to " +
+					"`destinations`. Critical, and any alert without a warning level, always uses `destinations`.\n\n" +
+					"Only takes effect on an alert with a warning level: `trigger_condition.warning_threshold`, " +
+					"`query_condition.aggregation.warning_value`, `query_condition.promql_warning_value` or " +
+					"`query_condition.slo_condition.warning`. `trigger_condition.notify_on_warning = false` still " +
+					"silences warnings entirely.\n\n" +
+					"Unless `recovery_destinations` is set, a recovery goes where the firing went: to these " +
+					"destinations after a warning, and to both lists after a critical, which may have escalated " +
+					"from a warning.\n\n" +
+					"Needs OpenObserve v1.3.0-rc1 or later. The provider refuses it on a real-time alert, which " +
+					"has no levels: the server would store the list and never use it. " + keepServerValueDoc,
 			},
 			"keep_firing_for": schema.Int64Attribute{
 				Optional:      true,
@@ -1118,6 +1140,7 @@ type plannedUnsetValues struct {
 	notifyOnRecovery     types.Bool
 	destinations         types.Set
 	recoveryDestinations types.Set
+	warningDestinations  types.Set
 	keepFiringFor        types.Int64
 	suppressRepeats      types.Bool
 	runbookURL           types.String
@@ -1133,6 +1156,7 @@ func plannedUnsetValuesOf(plan *AlertResourceModel) plannedUnsetValues {
 		notifyOnRecovery:     plan.NotifyOnRecovery,
 		destinations:         plan.Destinations,
 		recoveryDestinations: plan.RecoveryDestinations,
+		warningDestinations:  plan.WarningDestinations,
 		keepFiringFor:        plan.KeepFiringFor,
 		suppressRepeats:      plan.SuppressRepeats,
 		runbookURL:           plan.RunbookURL,
@@ -1164,6 +1188,9 @@ func (p plannedUnsetValues) restore(config, model *AlertResourceModel) {
 	}
 	if config.RecoveryDestinations.IsNull() && !p.recoveryDestinations.IsUnknown() {
 		model.RecoveryDestinations = p.recoveryDestinations
+	}
+	if config.WarningDestinations.IsNull() && !p.warningDestinations.IsUnknown() {
+		model.WarningDestinations = p.warningDestinations
 	}
 	if config.KeepFiringFor.IsNull() && !p.keepFiringFor.IsUnknown() {
 		model.KeepFiringFor = p.keepFiringFor
@@ -1203,9 +1230,9 @@ func (p plannedUnsetValues) restore(config, model *AlertResourceModel) {
 //
 // The update endpoint replaces the whole alert, so any field the body leaves
 // out is reset. A configured setting is sent as written. An unset one
-// (notify_on_recovery, recovery_destinations, keep_firing_for,
-// suppress_repeats, runbook_url, oncall_team, promql_rule_mode, and the
-// Optional+Computed attributes of keepServerComputed) is read from the server
+// (notify_on_recovery, recovery_destinations, warning_destinations,
+// keep_firing_for, suppress_repeats, runbook_url, oncall_team,
+// promql_rule_mode, and the Optional+Computed attributes of keepServerComputed) is read from the server
 // just before the write, and so is incident_title_template, which has no
 // attribute yet. State is not used for this:
 // it may be stale (a plan made with -refresh=false) or written by a release
@@ -1214,9 +1241,11 @@ func (p plannedUnsetValues) restore(config, model *AlertResourceModel) {
 // A real-time alert can carry no recovery settings, and the server rejects an
 // alert that does. Unset recovery_destinations, keep_firing_for and
 // suppress_repeats are dropped for one: the user asked for a real-time alert
-// and did not ask to keep them. notify_on_recovery is never dropped silently:
-// when the server holds true and the configuration does not say, the update
-// stops and asks for an explicit `false`.
+// and did not ask to keep them. An unset warning_destinations is kept even
+// then: the server accepts it on a real-time alert, where it is unused.
+// notify_on_recovery is never dropped silently: when the server holds true and
+// the configuration does not say, the update stops and asks for an explicit
+// `false`.
 func (r *AlertResource) keepUnmanagedSettings(ctx context.Context, org, alertID string, config *AlertResourceModel, body *AlertAPI, diags *diag.Diagnostics) {
 	current, err := r.client.GetAlert(ctx, org, alertID)
 	if err != nil {
@@ -1229,6 +1258,9 @@ func (r *AlertResource) keepUnmanagedSettings(ctx context.Context, org, alertID 
 		current = &AlertAPI{}
 	}
 	keepServerComputed(config, current, body)
+	if config.WarningDestinations.IsNull() {
+		body.WarningDestinations = current.WarningDestinations
+	}
 
 	if config.RunbookURL.IsNull() {
 		body.RunbookURL = current.RunbookURL
@@ -1442,6 +1474,7 @@ func (r *AlertResource) alertFromModel(ctx context.Context, model *AlertResource
 		// the server's in keepUnmanagedSettings, and a create takes the
 		// server default, which is the zero value.
 		RecoveryDestinations: stringsFromSet(ctx, model.RecoveryDestinations, diags),
+		WarningDestinations:  stringsFromSet(ctx, model.WarningDestinations, diags),
 		KeepFiringFor:        model.KeepFiringFor.ValueInt64(),
 		SuppressRepeats:      model.SuppressRepeats.ValueBool(),
 		RunbookURL:           clearableString(model.RunbookURL),
@@ -1822,6 +1855,7 @@ func (r *AlertResource) applyAlertToModel(ctx context.Context, alert *AlertAPI, 
 	model.PendingPeriodSec = types.Int64Value(alert.PendingPeriodSec)
 	model.NotifyOnRecovery = types.BoolValue(alert.NotifyOnRecovery != nil && *alert.NotifyOnRecovery)
 	model.RecoveryDestinations = setFromStrings(ctx, alert.RecoveryDestinations, diags)
+	model.WarningDestinations = setFromStrings(ctx, alert.WarningDestinations, diags)
 	model.KeepFiringFor = types.Int64Value(alert.KeepFiringFor)
 	model.SuppressRepeats = types.BoolValue(alert.SuppressRepeats)
 	model.RunbookURL = clearedStringToModel(model.RunbookURL, alert.RunbookURL)
@@ -2087,6 +2121,13 @@ func validateRecoverySettings(config *AlertResourceModel, diags *diag.Diagnostic
 			"A real-time alert keeps no state, so it has no last notification to compare against and the server "+
 				"rejects `suppress_repeats = true` on one. Remove it, or drop `is_real_time`.")
 	}
+	if realTime && knownAndSet(config.WarningDestinations) && len(config.WarningDestinations.Elements()) > 0 {
+		diags.AddAttributeError(path.Root("warning_destinations"),
+			"warning_destinations does not apply to a real-time alert",
+			"A real-time alert has no warning level, so every notification goes to `destinations`. Set "+
+				"`warning_destinations = []` to clear the list, or drop `is_real_time`. Removing the attribute "+
+				"only stops managing it and leaves the server's list in place.")
+	}
 	if knownAndSet(config.RecoveryDestinations) && len(config.RecoveryDestinations.Elements()) > 0 {
 		switch {
 		case realTime:
@@ -2143,6 +2184,8 @@ func reportSettingsNotKept(want, got *AlertResourceModel, diags *diag.Diagnostic
 	settings := []setting{
 		{path.Root("recovery_destinations"), want.RecoveryDestinations, got.RecoveryDestinations, "v1.1.0",
 			func() { got.RecoveryDestinations = want.RecoveryDestinations }},
+		{path.Root("warning_destinations"), want.WarningDestinations, got.WarningDestinations, "v1.3.0-rc1",
+			func() { got.WarningDestinations = want.WarningDestinations }},
 		{path.Root("keep_firing_for"), want.KeepFiringFor, got.KeepFiringFor, "v1.1.0",
 			func() { got.KeepFiringFor = want.KeepFiringFor }},
 		{path.Root("suppress_repeats"), want.SuppressRepeats, got.SuppressRepeats, "v1.2.0-rc1",

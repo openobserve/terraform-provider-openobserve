@@ -35,6 +35,7 @@ func TestAlertUpdateSendsConfiguredIncidentFields(t *testing.T) {
 	configured := func(description string) AlertResourceModel {
 		m := alertModel(description, types.BoolValue(true))
 		m.RecoveryDestinations = stringSet("d3")
+		m.WarningDestinations = stringSet("dw2")
 		m.KeepFiringFor = types.Int64Value(300)
 		m.SuppressRepeats = types.BoolValue(false)
 		m.RunbookURL = types.StringValue("https://runbooks.example/new")
@@ -70,6 +71,9 @@ func TestAlertUpdateSendsConfiguredIncidentFields(t *testing.T) {
 	if v, ok := put["suppress_repeats"]; ok && v != false {
 		t.Errorf("PUT suppress_repeats: got %v, want false", v)
 	}
+	if got, _ := put["warning_destinations"].([]any); len(got) != 1 || got[0] != "dw2" {
+		t.Errorf("PUT warning_destinations: got %v, want [dw2]", put["warning_destinations"])
+	}
 	if got, _ := put["recovery_destinations"].([]any); len(got) != 1 || got[0] != "d3" {
 		t.Errorf("PUT recovery_destinations: got %v, want [d3]", put["recovery_destinations"])
 	}
@@ -83,6 +87,9 @@ func TestAlertUpdateSendsConfiguredIncidentFields(t *testing.T) {
 	}
 	if state.KeepFiringFor.ValueInt64() != 300 || state.SuppressRepeats.ValueBool() {
 		t.Errorf("state keep_firing_for/suppress_repeats: got %v/%v", state.KeepFiringFor, state.SuppressRepeats)
+	}
+	if !state.WarningDestinations.Equal(stringSet("dw2")) {
+		t.Errorf("state warning_destinations: got %v", state.WarningDestinations)
 	}
 	if !state.RecoveryDestinations.Equal(stringSet("d3")) {
 		t.Errorf("state recovery_destinations: got %v", state.RecoveryDestinations)
@@ -106,6 +113,9 @@ func TestAlertReadReportsIncidentFields(t *testing.T) {
 	if model.KeepFiringFor.ValueInt64() != 120 || !model.SuppressRepeats.ValueBool() {
 		t.Errorf("keep_firing_for/suppress_repeats: got %v/%v", model.KeepFiringFor, model.SuppressRepeats)
 	}
+	if !model.WarningDestinations.Equal(stringSet("dw")) {
+		t.Errorf("warning_destinations: got %v", model.WarningDestinations)
+	}
 	if !model.RecoveryDestinations.Equal(stringSet("d2")) {
 		t.Errorf("recovery_destinations: got %v", model.RecoveryDestinations)
 	}
@@ -116,6 +126,9 @@ func TestAlertReadReportsIncidentFields(t *testing.T) {
 	r.applyAlertToModel(context.Background(), mustGetAlert(t, r), &plain, &diag.Diagnostics{})
 	if !plain.RunbookURL.IsNull() || !plain.OncallTeam.IsNull() {
 		t.Errorf("absent strings must read as null: %v %v", plain.RunbookURL, plain.OncallTeam)
+	}
+	if plain.WarningDestinations.IsNull() || len(plain.WarningDestinations.Elements()) != 0 {
+		t.Errorf("absent warning_destinations must read as an empty set: %v", plain.WarningDestinations)
 	}
 	if plain.RecoveryDestinations.IsNull() || len(plain.RecoveryDestinations.Elements()) != 0 {
 		t.Errorf("absent recovery_destinations must read as an empty set: %v", plain.RecoveryDestinations)
@@ -246,6 +259,17 @@ func TestAlertValidateConfigIncidentFields(t *testing.T) {
 		"empty recovery_destinations with recovery off": {func(m *AlertResourceModel) {
 			m.NotifyOnRecovery = types.BoolValue(false)
 			m.RecoveryDestinations = stringSet()
+		}, ""},
+		"warning_destinations on scheduled": {func(m *AlertResourceModel) {
+			m.WarningDestinations = stringSet("dw")
+		}, ""},
+		"warning_destinations on real-time": {func(m *AlertResourceModel) {
+			m.IsRealTime = types.BoolValue(true)
+			m.WarningDestinations = stringSet("dw")
+		}, "real-time"},
+		"empty warning_destinations on real-time": {func(m *AlertResourceModel) {
+			m.IsRealTime = types.BoolValue(true)
+			m.WarningDestinations = stringSet()
 		}, ""},
 		"recovery_destinations on real-time": {func(m *AlertResourceModel) {
 			m.IsRealTime = types.BoolValue(true)
@@ -542,6 +566,55 @@ func TestAlertModifyPlanRecoveryDestinationsWithRecoveryOffAtServer(t *testing.T
 	}
 }
 
+// A server older than v1.3.0-rc1 drops warning_destinations: a warning naming
+// the release on create, an error on update.
+func TestReportSettingsNotKeptWarningDestinations(t *testing.T) {
+	t.Parallel()
+	want := alertModel("d", types.BoolNull())
+	want.WarningDestinations = stringSet("dw")
+	got := want
+	got.WarningDestinations = stringSet()
+	var create, update diag.Diagnostics
+	gotCreate, gotUpdate := got, got
+	reportSettingsNotKept(&want, &gotCreate, &create, true)
+	reportSettingsNotKept(&want, &gotUpdate, &update, false)
+	if create.HasError() || create.WarningsCount() != 1 || !strings.Contains(create[0].Detail(), "v1.3.0-rc1") {
+		t.Errorf("create: got %v", create)
+	}
+	if !gotCreate.WarningDestinations.Equal(want.WarningDestinations) {
+		t.Errorf("create state: got %v, want the planned value", gotCreate.WarningDestinations)
+	}
+	if update.ErrorsCount() != 1 {
+		t.Errorf("update: got %v", update)
+	}
+}
+
+// warning_destinations = [] is left out of the PUT, which replaces the whole
+// alert, so the server's list is cleared.
+func TestAlertUpdateClearsWarningDestinations(t *testing.T) {
+	t.Parallel()
+	fake, srv := newReplacingServer(t)
+	fake.put(testAlertPath, storedRecoveringAlert())
+	r := &AlertResource{client: newClient(srv.URL, "u", "p", "default")}
+	configured := alertModel("after", types.BoolValue(true))
+	configured.WarningDestinations = stringSet()
+	prior := alertModel("before", types.BoolValue(true))
+	prior.WarningDestinations = stringSet("dw")
+	req, resp := updateRequest(t, r, configured, prior, configured)
+	r.Update(context.Background(), req, resp)
+	if resp.Diagnostics.HasError() {
+		t.Fatalf("update: %+v", resp.Diagnostics)
+	}
+	if v, ok := fake.lastPut["warning_destinations"]; ok {
+		t.Errorf("PUT warning_destinations: got %v, want it left out", v)
+	}
+	var state AlertResourceModel
+	resp.State.Get(context.Background(), &state)
+	if state.WarningDestinations.IsNull() || len(state.WarningDestinations.Elements()) != 0 {
+		t.Errorf("state warning_destinations: got %v, want []", state.WarningDestinations)
+	}
+}
+
 // On create, a dropped setting keeps its planned value in state, so Terraform
 // does not fail the create as an inconsistent result.
 func TestReportSettingsNotKeptKeepsPlannedOnCreate(t *testing.T) {
@@ -554,5 +627,25 @@ func TestReportSettingsNotKeptKeepsPlannedOnCreate(t *testing.T) {
 	reportSettingsNotKept(&want, &got, &diags, true)
 	if !got.RunbookURL.Equal(want.RunbookURL) {
 		t.Errorf("state runbook_url: got %v, want the planned value", got.RunbookURL)
+	}
+}
+
+// A create sends a configured list, and an unset one not at all, which takes
+// the server default: every level to destinations.
+func TestAlertCreateBodyWarningDestinations(t *testing.T) {
+	t.Parallel()
+	r := &AlertResource{}
+	m := alertModel("d", types.BoolNull())
+	m.WarningDestinations = stringSet("dw")
+	var diags diag.Diagnostics
+	if got := r.alertFromModel(context.Background(), &m, "default", "default", &diags).WarningDestinations; len(got) != 1 || got[0] != "dw" {
+		t.Errorf("configured: got %v, want [dw]", got)
+	}
+	m.WarningDestinations = types.SetUnknown(types.StringType)
+	if got := r.alertFromModel(context.Background(), &m, "default", "default", &diags).WarningDestinations; got != nil {
+		t.Errorf("unset: got %v, want nil", got)
+	}
+	if diags.HasError() {
+		t.Fatalf("diags: %v", diags)
 	}
 }
