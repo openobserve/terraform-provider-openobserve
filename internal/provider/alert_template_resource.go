@@ -7,6 +7,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -25,6 +26,11 @@ var (
 // destinationTypes are the notification channel kinds a template or destination
 // can target.
 var destinationTypes = []string{"http", "email", "sns"}
+
+// templateKinds are the template kinds OpenObserve accepts: custom templates are
+// sent as written, content templates are a content spec the server renders per
+// destination.
+var templateKinds = []string{"custom", "content"}
 
 // NewAlertTemplateResource returns a factory for the openobserve_alert_template resource.
 func NewAlertTemplateResource() resource.Resource {
@@ -45,6 +51,7 @@ type AlertTemplateResourceModel struct {
 	TemplateType types.String `tfsdk:"type"`
 	Title        types.String `tfsdk:"title"`
 	IsDefault    types.Bool   `tfsdk:"is_default"`
+	Kind         types.String `tfsdk:"kind"`
 }
 
 func (r *AlertTemplateResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -101,6 +108,18 @@ func (r *AlertTemplateResource) Schema(_ context.Context, _ resource.SchemaReque
 					"default on its own when it is the only one in the organization, so this can come back true even " +
 					"when it was not requested.",
 			},
+			"kind": schema.StringAttribute{
+				Optional: true,
+				Computed: true,
+				Description: "How OpenObserve renders the template: `custom` sends `body` to the destination as " +
+					"written, `content` treats `body` as a content spec (a JSON object with a `title`) that the " +
+					"server renders into each destination's own message format. Leave it unset " +
+					"to keep the server's kind: `custom` on create, and the stored kind on update, so a kind set " +
+					"in the UI survives. Needs OpenObserve v1.0.0 or later: an older server drops the kind, which " +
+					"the provider reports as a warning on create and an error on update.",
+				Validators:    []validator.String{stringvalidator.OneOf(templateKinds...)},
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+			},
 		},
 	}
 }
@@ -128,9 +147,16 @@ func (r *AlertTemplateResource) Create(ctx context.Context, req resource.CreateR
 
 	plan.OrgID = types.StringValue(org)
 	plan.ID = types.StringValue(alertTemplateResourceID(org, plan.Name.ValueString()))
+	wanted := plan.Kind
 	r.refresh(ctx, org, plan.Name.ValueString(), &plan, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
+	}
+	// The template exists, so keep the planned kind rather than leave it out of
+	// state; the next refresh shows the server's.
+	if kindDropped(wanted, plan.Kind) {
+		resp.Diagnostics.AddAttributeWarning(path.Root("kind"), kindDroppedSummary, kindDroppedDetail(plan.Kind))
+		plan.Kind = wanted
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
@@ -184,8 +210,13 @@ func (r *AlertTemplateResource) Update(ctx context.Context, req resource.UpdateR
 
 	plan.OrgID = types.StringValue(org)
 	plan.ID = types.StringValue(alertTemplateResourceID(org, name))
+	wanted := plan.Kind
 	r.refresh(ctx, org, name, &plan, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
+		return
+	}
+	if kindDropped(wanted, plan.Kind) {
+		resp.Diagnostics.AddAttributeError(path.Root("kind"), kindDroppedSummary, kindDroppedDetail(plan.Kind))
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
@@ -258,6 +289,7 @@ func alertTemplateFromModel(model *AlertTemplateResourceModel) AlertTemplateAPI 
 		TemplateType: model.TemplateType.ValueString(),
 		Title:        model.Title.ValueString(),
 		IsDefault:    optBool(model.IsDefault),
+		Kind:         optString(model.Kind),
 	}
 }
 
@@ -267,6 +299,25 @@ func applyAlertTemplateToModel(template *AlertTemplateAPI, model *AlertTemplateR
 	model.TemplateType = types.StringValue(template.TemplateType)
 	model.Title = types.StringValue(template.Title)
 	model.IsDefault = types.BoolValue(template.IsDefault != nil && *template.IsDefault)
+	model.Kind = types.StringPointerValue(template.Kind)
+}
+
+const kindDroppedSummary = "The server did not keep the template kind"
+
+func kindDroppedDetail(got types.String) string {
+	reported := "no kind"
+	if !got.IsNull() {
+		reported = fmt.Sprintf("kind %q", got.ValueString())
+	}
+	return "The template was saved, but the server reports " + reported + ". Template kinds need OpenObserve " +
+		"v1.0.0 or later, and older servers drop the field without an error. Upgrade the server, or remove " +
+		"`kind` from the configuration."
+}
+
+// kindDropped reports whether a configured kind is missing from what the
+// server kept.
+func kindDropped(wanted, got types.String) bool {
+	return !wanted.IsNull() && !wanted.IsUnknown() && !wanted.Equal(got)
 }
 
 func alertTemplateResourceID(orgID, name string) string {

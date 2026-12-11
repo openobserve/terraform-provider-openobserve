@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-09
+
+Alert templates can now be content templates, which OpenObserve renders into each
+destination's own message format.
+
+### Added
+
+- **`kind` on `openobserve_alert_template`**, and on the `openobserve_alert_template`
+  and `openobserve_alert_templates` data sources. `kind = "content"` makes the
+  `body` a content spec the server renders into each destination's own message
+  format; until now a template made by Terraform was always `custom`, and its
+  kind had to be changed in the UI or the API. Left unset, the
+  server's kind is kept: `custom` on create, and the stored kind on update, so
+  existing configurations plan exactly as before and a kind set in the UI
+  survives. Needs OpenObserve v1.0.0 or later; an older server drops the kind,
+  which is reported as a warning on create and an error on update.
+
 ## [1.8.1] - 2026-12-08
 
 A maintenance release in response to the HashiCorp CI incident
@@ -1031,7 +1048,8 @@ a stream or dashboard onto the new schema without touching the server.
 - Comprehensive examples for all resources and data sources
 - Apache 2.0 license
 
-[Unreleased]: https://github.com/openobserve/terraform-provider-openobserve/compare/v1.8.1...HEAD
+[Unreleased]: https://github.com/openobserve/terraform-provider-openobserve/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.9.0
 [1.8.1]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.8.1
 [1.8.0]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.8.0
 [1.7.1]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.7.1
