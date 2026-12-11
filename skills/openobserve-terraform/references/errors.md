@@ -42,7 +42,7 @@ distinctive fragment; the surrounding text varies by version.
 | `per-series alerting needs a PromQL condition` | `promql_multi_alert = true` without `promql_condition`, outside rule mode | Add `promql_condition`, or use rule mode |
 | `Failed to parse V1 conditions: ... untagged enum ConditionList` (422) with a `filterType` document | The UI's group shape sent bare | Wrap it: `{ version = 2, conditions = { filterType = "group", ... } }` |
 | `recovery destinations were set without notify_on_recovery` | `recovery_destinations` with recovery off (raw API; the provider catches it during `plan`) | Set `notify_on_recovery = true` |
-| `recovery destination '<d>' is <Platform>, which recovers by closing the ticket its own firing opened` | A PagerDuty, Opsgenie or ServiceNow destination in `recovery_destinations` but not in `destinations` | Put it in `destinations`; it already receives the recovery there |
+| `recovery destination '<d>' is <Platform>, which recovers by closing the ticket its own firing opened` | A PagerDuty, Opsgenie or ServiceNow destination in `recovery_destinations` but in neither `destinations` nor `warning_destinations` | Put it in one of those; it already receives the recovery there |
 | `has no PagerDuty integration key, and a resolve sent without one is discarded` | Recovery on, and a PagerDuty destination without its key. Fails every save, including updates that did not touch it | Add the key, or `notify_on_recovery = false` |
 | `That needs the firing payload to be a JSON object, and template '<t>' does not render one` | Recovery on, and a platform destination whose template is not a JSON object | Fix the template |
 | `Realtime alerts cannot notify on recovery or keep firing` / `cannot suppress repeat notifications` | Recovery settings on a real-time alert (raw API; the provider catches it during `plan`) | Remove them, or drop `is_real_time` |
@@ -268,7 +268,7 @@ These come from the provider during `plan`, before any request is made.
 | `Rule mode fires on any returned series` | Rule mode with a trigger other than `>= 1` or `> 0` |
 | `Rule mode with a pending period is a multi-alert` | Rule mode, a `pending_period_sec`, and no `promql_multi_alert = true` |
 | `recovery_destinations needs notify_on_recovery` | Recovery destinations while recovery is off, including unset on a new alert |
-| `... does not apply to a real-time alert` | `notify_on_recovery`, `keep_firing_for`, `suppress_repeats` or `recovery_destinations` with `is_real_time = true` |
+| `... does not apply to a real-time alert` | `notify_on_recovery`, `keep_firing_for`, `suppress_repeats`, `recovery_destinations` or `warning_destinations` with `is_real_time = true` |
 | `Invalid runbook_url` | Not an `http(s)://` URL with a host, has whitespace, or over 2048 characters. `""` clears it |
 | `histogram_interval is off the bucket grid` | An anomaly interval that does not divide 2001-01-01T00:00:00Z, such as `7m` or `5h` |
 | `Recover percent above fire percent` | `alert_window_recover_pct` greater than `alert_window_fire_pct` |
@@ -293,7 +293,7 @@ These come from the provider, but only once it has talked to the server.
 | Message fragment | Meaning |
 |---|---|
 | `Recovery notifications are on for this alert` (apply) | Making an alert real-time while the server has recovery on and the attribute is unset. Write `notify_on_recovery = false` |
-| `The server did not keep this setting` | The server is older than an alert setting (`recovery_destinations`, `keep_firing_for`, `runbook_url`, `oncall_team`: v1.1.0; `suppress_repeats`, `promql_rule_mode`: v1.2.0-rc1). A warning on create, an error on update |
+| `The server did not keep this setting` | The server is older than an alert setting (`recovery_destinations`, `keep_firing_for`, `runbook_url`, `oncall_team`: v1.1.0; `suppress_repeats`, `promql_rule_mode`: v1.2.0-rc1; `warning_destinations`: v1.3.0-rc1). A warning on create, an error on update |
 | `Alert folder not found` (warning) | The alert is in no folder the credentials can list; `folder_id` keeps its last value |
 | `Anomaly alerts require OpenObserve Enterprise` | Open-source server |
 | `OpenObserve is too old for openobserve_anomaly_alert` | Server older than v1.1.0; the provider removes what it created |

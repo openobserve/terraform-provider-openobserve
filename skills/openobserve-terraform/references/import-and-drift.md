@@ -235,7 +235,8 @@ what it holds for `notify_on_recovery`, `recovery_destinations`,
 `destinations`, `trigger_condition.operator`, `trigger_condition.threshold`,
 `aggregation.group_by` and `query_condition.promql_rule_mode` (kept when unset
 since provider 1.5.0; the recovery, runbook, on-call and rule-mode settings
-other than `notify_on_recovery` became settable in 1.6.0). So a value set in
+other than `notify_on_recovery` became settable in 1.6.0), and for
+`warning_destinations` (added in provider 1.10.0). So a value set in
 the UI survives an unrelated change and never shows as drift while unset. Set
 the attribute to take ownership; a change made elsewhere then shows in the
 plan. Removing it from the configuration releases it without changing the

@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`warning_destinations` on `openobserve_alert`**, and on the `openobserve_alert`
+  data source. An alert with a warning level can now send warnings to their own
+  destinations, for example a chat channel, while critical keeps notifying
+  `destinations`, without splitting it into two alerts. Empty, the default,
+  sends every level to `destinations`. Left unset, the server's list is kept on
+  update, so a list set in the UI survives. Refused at plan on a real-time
+  alert, which has no levels. Needs OpenObserve v1.3.0-rc1 or later; an older
+  server drops the field, which is reported as a warning on create and an
+  error on update.
+
 ## [1.9.0] - 2026-12-09
 
 Alert templates can now be content templates, which OpenObserve renders into each

@@ -420,6 +420,7 @@ type AlertDataSourceModel struct {
 	Tags             types.Set    `tfsdk:"tags"`
 
 	RecoveryDestinations types.Set    `tfsdk:"recovery_destinations"`
+	WarningDestinations  types.Set    `tfsdk:"warning_destinations"`
 	KeepFiringFor        types.Int64  `tfsdk:"keep_firing_for"`
 	SuppressRepeats      types.Bool   `tfsdk:"suppress_repeats"`
 	RunbookURL           types.String `tfsdk:"runbook_url"`
@@ -475,6 +476,11 @@ func (d *AlertDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, 
 				Computed:    true,
 				ElementType: types.StringType,
 				Description: "Destinations the recovery notification goes to. Empty means the alert's own destinations.",
+			},
+			"warning_destinations": schema.SetAttribute{
+				Computed:    true,
+				ElementType: types.StringType,
+				Description: "Destinations the warning level notifies. Empty means every level goes to the alert's own destinations.",
 			},
 			"keep_firing_for": schema.Int64Attribute{
 				Computed:    true,
@@ -560,6 +566,7 @@ func (d *AlertDataSource) Read(ctx context.Context, req datasource.ReadRequest, 
 	data.Destinations = setFromStrings(ctx, alert.Destinations, &resp.Diagnostics)
 	data.Tags = setFromStrings(ctx, alert.Tags, &resp.Diagnostics)
 	data.RecoveryDestinations = setFromStrings(ctx, alert.RecoveryDestinations, &resp.Diagnostics)
+	data.WarningDestinations = setFromStrings(ctx, alert.WarningDestinations, &resp.Diagnostics)
 	data.KeepFiringFor = types.Int64Value(alert.KeepFiringFor)
 	data.SuppressRepeats = types.BoolValue(alert.SuppressRepeats)
 	data.RunbookURL = clearedStringToModel(types.StringNull(), alert.RunbookURL)

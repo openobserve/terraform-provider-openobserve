@@ -49,3 +49,4 @@ output "alert_destinations" {
 - `stream_type` (String) Stream type the alert queries.
 - `suppress_repeats` (Boolean) Whether the alert notifies once per state change instead of on every firing evaluation.
 - `tags` (Set of String) Selection tags on the alert.
+- `warning_destinations` (Set of String) Destinations the warning level notifies. Empty means every level goes to the alert's own destinations.

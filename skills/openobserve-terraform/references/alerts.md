@@ -472,6 +472,8 @@ operator-dependent: `>` needs a smaller value, `<` a larger one. `=`, `!=` and
 
 `notify_on_warning = false` records warnings in history and the UI without
 paging. Useful for "wake me only on critical".
+To route warnings elsewhere rather than mute them, use `warning_destinations`
+(section 9).
 
 > **Trap.** `warning_threshold` is **rejected** on aggregation alerts:
 >
@@ -700,12 +702,14 @@ The `openobserve_alert` data source does not report `promql_rule_mode`.
 ## 9. Recovery, runbook and on-call settings
 
 Provider 1.6.0+ manages these (1.5.0 added `notify_on_recovery` and only
-preserved the rest):
+preserved the rest), except `warning_destinations`, which provider 1.10.0
+added:
 
 | Attribute | What it does | OpenObserve |
 |---|---|---|
 | `notify_on_recovery` | Notify when a firing alert's condition clears. A multi-alert sends one per recovered group | v1.1.0 |
 | `recovery_destinations` | Where the recovery goes, when not to `destinations`. Empty means `destinations` | v1.1.0 |
+| `warning_destinations` | Where warning-level notifications go, so warnings reach chat while critical pages. Empty means every level uses `destinations` (provider 1.10.0+) | v1.3.0-rc1 |
 | `keep_firing_for` | Seconds the condition must stay clear before recovering, 0 to 86400. Stops a flapping condition paging and recovering every few minutes | v1.1.0 |
 | `suppress_repeats` | Notify once per state change instead of on every firing evaluation. `silence` is still checked first | v1.2.0-rc1; **honored on Enterprise only** |
 | `runbook_url` | Copied onto every on-call page. `http://` or `https://` with a host, no whitespace, at most 2048 characters | v1.1.0 |
@@ -716,6 +720,7 @@ resource "openobserve_alert" "high_error_rate" {
   # ...
   notify_on_recovery    = true
   recovery_destinations = [openobserve_alert_destination.slack.name]
+  warning_destinations  = [openobserve_alert_destination.slack.name]
   keep_firing_for       = 300
   suppress_repeats      = true
   runbook_url           = "https://runbooks.example.com/high-error-rate"
@@ -749,6 +754,24 @@ Three consequences worth knowing:
   `recovery_destinations`, `keep_firing_for` and `suppress_repeats` are all
   dropped on a real-time alert.
 
+### Warning destinations
+
+`warning_destinations` only matters on an alert with a warning level
+(`trigger_condition.warning_threshold`, `aggregation.warning_value`,
+`promql_warning_value` or `slo_condition.warning`). Critical, and an alert with
+one level, always notifies `destinations`. `notify_on_warning = false` still
+silences warnings entirely. Without `recovery_destinations`, a recovery goes
+where the firing went: the warning list after a warning episode, both lists
+after a critical one, since it may have escalated from a warning. Clear it
+with `warning_destinations = []`.
+
+The provider refuses it on a real-time alert, which has no levels. The server
+itself accepts the list there and never uses it, so an unset one is kept on
+update like on any other alert. With `notify_on_recovery = true`, the server
+checks the warning destinations on every save along with `destinations`, and a
+PagerDuty, Opsgenie or ServiceNow destination already in `warning_destinations`
+may also be named in `recovery_destinations`.
+
 ### What is refused, and where
 
 During `plan`:
@@ -759,6 +782,7 @@ During `plan`:
 | non-zero `keep_firing_for` on a real-time alert | `keep_firing_for does not apply to a real-time alert` |
 | `suppress_repeats = true` on a real-time alert | `suppress_repeats does not apply to a real-time alert` |
 | `recovery_destinations` on a real-time alert | `recovery_destinations does not apply to a real-time alert` |
+| `warning_destinations` on a real-time alert (clear it with `[]`; removing the line leaves the server's list) | `warning_destinations does not apply to a real-time alert` |
 | `recovery_destinations` with `notify_on_recovery = false`, or unset on a **new** alert, or unset and `false` on the server | `recovery_destinations needs notify_on_recovery` |
 | `keep_firing_for` outside 0 to 86400 | `keep_firing_for out of range` |
 | `runbook_url` that is not an http(s) URL with a host, has whitespace, or exceeds 2048 characters | `Invalid runbook_url` |
@@ -774,7 +798,7 @@ save including an update that did not touch the destinations:
 
 | Server message fragment | Cause |
 |---|---|
-| `recovery destination '<d>' is <Platform>, which recovers by closing the ticket its own firing opened` | A PagerDuty, Opsgenie or ServiceNow destination in `recovery_destinations` that is not also in `destinations`. Put it in `destinations`, where it already gets the recovery |
+| `recovery destination '<d>' is <Platform>, which recovers by closing the ticket its own firing opened` | A PagerDuty, Opsgenie or ServiceNow destination in `recovery_destinations` that is in neither `destinations` nor `warning_destinations`. Put it in one of those, where it already gets the recovery |
 | `has no PagerDuty integration key, and a resolve sent without one is discarded` | A PagerDuty destination without its integration key |
 | `That needs the firing payload to be a JSON object, and template '<t>' does not render one` | A platform destination whose template does not render a JSON object |
 
@@ -785,19 +809,22 @@ is refused by the server too.
 ### Older servers drop these silently
 
 A server older than a setting accepts the request and ignores the field.
-For `recovery_destinations`, `keep_firing_for`, `suppress_repeats`,
-`runbook_url`, `oncall_team` and `promql_rule_mode` (not `notify_on_recovery`),
+For `recovery_destinations`, `warning_destinations`, `keep_firing_for`,
+`suppress_repeats`, `runbook_url`, `oncall_team` and `promql_rule_mode` (not
+`notify_on_recovery`),
 rather than `Provider produced inconsistent result after apply`, the provider
 reports `The server did not keep this setting`, naming the version it needs
-(`v1.1.0`, or `v1.2.0-rc1` for `suppress_repeats` and `promql_rule_mode`):
+(`v1.1.0`, `v1.2.0-rc1` for `suppress_repeats` and `promql_rule_mode`, or
+`v1.3.0-rc1` for `warning_destinations`):
 a **warning** on create, so the alert is not tainted and recreated, and an
 **error** on update. Upgrade the server or remove the attribute.
 
 ### On the data source
 
 `data "openobserve_alert"` reports `notify_on_recovery`,
-`recovery_destinations`, `keep_firing_for`, `suppress_repeats`, `runbook_url`
-and `oncall_team`, but not `promql_rule_mode`.
+`recovery_destinations`, `warning_destinations`, `keep_firing_for`,
+`suppress_repeats`, `runbook_url` and `oncall_team`, but not
+`promql_rule_mode`.
 
 ---
 

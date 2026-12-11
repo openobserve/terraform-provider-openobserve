@@ -247,6 +247,7 @@ type AlertAPI struct {
 	// attribute is unset, and IncidentTitleTemplate, which has no attribute
 	// yet, always does. See keepUnmanagedSettings.
 	RecoveryDestinations  []string `json:"recovery_destinations,omitempty"`
+	WarningDestinations   []string `json:"warning_destinations,omitempty"`
 	KeepFiringFor         int64    `json:"keep_firing_for,omitempty"`
 	SuppressRepeats       bool     `json:"suppress_repeats,omitempty"`
 	RunbookURL            *string  `json:"runbook_url,omitempty"`

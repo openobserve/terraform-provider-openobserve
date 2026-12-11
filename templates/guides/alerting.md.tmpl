@@ -133,6 +133,11 @@ on the operator: `>` needs a smaller value, `<` a larger one.
 `notify_on_warning = false` records warnings in history and the UI without
 paging. Useful for "wake me only on critical".
 
+To send warnings somewhere quieter instead of muting them, set
+`warning_destinations` on the alert, for example a chat channel, while
+critical keeps notifying `destinations`. This needs OpenObserve v1.3.0-rc1 or
+later.
+
 ```hcl
 trigger_condition {
   period            = 15

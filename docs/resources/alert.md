@@ -5,7 +5,7 @@ subcategory: ""
 description: |-
   Manages an OpenObserve alert.
   An alert evaluates a query against a stream and notifies one or more destinations when the result crosses a threshold. Set is_real_time for alerts that fire as matching data arrives; leave it false for scheduled alerts driven by trigger_condition.frequency.
-  OpenObserve replaces the whole alert on update. Settings left unset are read from the server before each update and sent back unchanged, so a value set in the UI or through the API survives: notify_on_recovery, recovery_destinations, keep_firing_for, suppress_repeats, runbook_url, oncall_team, destinations and query_condition.promql_rule_mode, and the incident title template, which this resource does not manage yet. See notify_on_recovery for the cases where the server forces some of them off.
+  OpenObserve replaces the whole alert on update. Settings left unset are read from the server before each update and sent back unchanged, so a value set in the UI or through the API survives: notify_on_recovery, recovery_destinations, warning_destinations, keep_firing_for, suppress_repeats, runbook_url, oncall_team, destinations and query_condition.promql_rule_mode, and the incident title template, which this resource does not manage yet. See notify_on_recovery for the cases where the server forces some of them off.
 ---
 
 # openobserve_alert (Resource)
@@ -14,7 +14,7 @@ Manages an OpenObserve alert.
 
 An alert evaluates a query against a stream and notifies one or more destinations when the result crosses a threshold. Set `is_real_time` for alerts that fire as matching data arrives; leave it false for scheduled alerts driven by `trigger_condition.frequency`.
 
-OpenObserve replaces the whole alert on update. Settings left unset are read from the server before each update and sent back unchanged, so a value set in the UI or through the API survives: `notify_on_recovery`, `recovery_destinations`, `keep_firing_for`, `suppress_repeats`, `runbook_url`, `oncall_team`, `destinations` and `query_condition.promql_rule_mode`, and the incident title template, which this resource does not manage yet. See `notify_on_recovery` for the cases where the server forces some of them off.
+OpenObserve replaces the whole alert on update. Settings left unset are read from the server before each update and sent back unchanged, so a value set in the UI or through the API survives: `notify_on_recovery`, `recovery_destinations`, `warning_destinations`, `keep_firing_for`, `suppress_repeats`, `runbook_url`, `oncall_team`, `destinations` and `query_condition.promql_rule_mode`, and the incident title template, which this resource does not manage yet. See `notify_on_recovery` for the cases where the server forces some of them off.
 
 ## Example Usage
 
@@ -223,7 +223,7 @@ Not accepted on a real-time alert. Leave it unset to keep whatever the server ho
 
 Leave it unset to keep whatever the server holds across updates: the provider reads the current value and sends it back on every update, so a flag switched on in the UI or through the API is not turned off by an unrelated change. Set it to manage the flag, and a change made elsewhere then shows as drift. An alert created without it, including one Terraform replaces (a change to `stream_type` or `stream_name`), starts from the server default, `false`, so configure it where it must survive a replacement. Removing the attribute from a configuration that set it stops managing it and leaves the server value as it is.
 
-While it is `true`, the server checks the recovery path on every save, update included, and refuses one it could not deliver, for example a PagerDuty destination with no integration key, or a platform destination whose template does not render a JSON object. An update that left the flag on can therefore fail on a destination that has not changed.
+While it is `true`, the server checks the recovery path on every save, update included, and refuses one it could not deliver, for example a PagerDuty destination with no integration key, or a platform destination whose template does not render a JSON object. The destinations checked include `warning_destinations`. An update that left the flag on can therefore fail on a destination that has not changed.
 
 The value is read again at apply time, so if it changed on the server after the plan was made (or the plan used `-refresh=false`), the update still sends the server's value. State records the planned value for that apply and picks up the server's on the next refresh, with no diff.
 
@@ -240,7 +240,7 @@ Zero, the default, fires on the first evaluation that breaches. A pending period
 Not accepted on a real-time alert, which has no schedule to wait across.
 - `priority` (Number) Triage priority from 1 (most urgent) to 5. Display metadata only; it does not affect when the alert fires.
 - `query_condition` (Block, Optional) What the alert evaluates. (see [below for nested schema](#nestedblock--query_condition))
-- `recovery_destinations` (Set of String) Destinations the recovery notification goes to, when it should not follow the firing. Empty sends it to the alert's own `destinations`. A PagerDuty, Opsgenie or ServiceNow destination recovers by closing the ticket its own firing opened, so the server refuses one here unless it is also in `destinations`, where it already receives the recovery.
+- `recovery_destinations` (Set of String) Destinations the recovery notification goes to, when it should not follow the firing. Empty sends it to the alert's own `destinations`. A PagerDuty, Opsgenie or ServiceNow destination recovers by closing the ticket its own firing opened, so the server refuses one here unless it is also in `destinations` or `warning_destinations`, where it already receives the recovery.
 
 Needs `notify_on_recovery = true`, and is not accepted on a real-time alert. Leave it unset to keep whatever the server holds across updates, so a value set in the UI or through the API is not reset by an unrelated change. Set it to manage the value, and a change made elsewhere then shows as drift. Removing it from a configuration that set it stops managing it and leaves the server value as it is.
 - `row_template` (String) Template applied to each matched row when rendering `{rows}` in the message.
@@ -253,6 +253,13 @@ Honored by OpenObserve Enterprise only; other builds ignore it. Not accepted on 
 - `template` (String) Template used for every destination, overriding each destination's own template. Lets one set of destinations serve alerts with different message formats.
 - `trigger_condition` (Block, Optional) When and how often the alert is evaluated, and what counts as firing. (see [below for nested schema](#nestedblock--trigger_condition))
 - `tz_offset` (Number) Timezone offset in minutes, negative west of UTC.
+- `warning_destinations` (Set of String) Destinations the warning level notifies instead of `destinations`, so warnings can go to a chat channel while critical keeps paging. Empty, the default, sends every level to `destinations`. Critical, and any alert without a warning level, always uses `destinations`.
+
+Only takes effect on an alert with a warning level: `trigger_condition.warning_threshold`, `query_condition.aggregation.warning_value`, `query_condition.promql_warning_value` or `query_condition.slo_condition.warning`. `trigger_condition.notify_on_warning = false` still silences warnings entirely.
+
+Unless `recovery_destinations` is set, a recovery goes where the firing went: to these destinations after a warning, and to both lists after a critical, which may have escalated from a warning.
+
+Needs OpenObserve v1.3.0-rc1 or later. The provider refuses it on a real-time alert, which has no levels: the server would store the list and never use it. Leave it unset to keep whatever the server holds across updates, so a value set in the UI or through the API is not reset by an unrelated change. Set it to manage the value, and a change made elsewhere then shows as drift. Removing it from a configuration that set it stops managing it and leaves the server value as it is.
 - `workflows` (Set of String) Workflow IDs to trigger when the alert fires.
 
 ### Read-Only
