@@ -47,7 +47,7 @@ terraform {
   required_providers {
     openobserve = {
       source  = "openobserve/openobserve"
-      version = "= 1.9.0"
+      version = "= 1.10.0"
     }
   }
 }
