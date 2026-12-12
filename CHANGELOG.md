@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Response-body excerpts in API error messages are now cut on a character boundary, so
+  a multi-byte character at the limit no longer leaves invalid UTF-8 in the error.
+
 ## [1.10.0] - 2026-12-11
 
 Alerts can now send warnings and criticals to different destinations.
