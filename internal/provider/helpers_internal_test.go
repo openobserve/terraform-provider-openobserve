@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -798,5 +799,25 @@ func TestConditionsToModelKeepsConfiguredAlertLegacyList(t *testing.T) {
 	}
 	if got.ValueString() != configured {
 		t.Errorf("conditionsToModel() = %q, want the configured text %q", got.ValueString(), configured)
+	}
+}
+
+func TestTruncateKeepsValidUTF8(t *testing.T) {
+	t.Parallel()
+
+	if got := truncate("short", 10); got != "short" {
+		t.Fatalf("truncate(short) = %q", got)
+	}
+	if got := truncate("abcdef", 3); got != "abc…" {
+		t.Fatalf("truncate(abcdef, 3) = %q", got)
+	}
+
+	// The cut at byte 4 falls inside the three-byte rune "世".
+	got := truncate("abc世def", 4)
+	if !utf8.ValidString(got) {
+		t.Fatalf("truncate split a multi-byte rune: %q", got)
+	}
+	if got != "abc…" {
+		t.Fatalf("truncate(abc世def, 4) = %q, want %q", got, "abc…")
 	}
 }
