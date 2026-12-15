@@ -7,10 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-15
+
+A small fix to error messages, and an update to the action that imports the
+release signing key.
+
 ### Fixed
 
 - Response-body excerpts in API error messages are now cut on a character boundary, so
   a multi-byte character at the limit no longer leaves invalid UTF-8 in the error.
+  Thanks to @sarankumar1325 (#52).
+
+### Changed
+
+- The release workflow imports the signing key with `crazy-max/ghaction-import-gpg`
+  v7.1.0, pinned by commit (#53). Releases are signed with the same key as before.
 
 ## [1.10.0] - 2026-12-11
 
@@ -1069,7 +1080,8 @@ a stream or dashboard onto the new schema without touching the server.
 - Comprehensive examples for all resources and data sources
 - Apache 2.0 license
 
-[Unreleased]: https://github.com/openobserve/terraform-provider-openobserve/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/openobserve/terraform-provider-openobserve/compare/v1.10.1...HEAD
+[1.10.1]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.10.1
 [1.10.0]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.10.0
 [1.9.0]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.9.0
 [1.8.1]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.8.1
