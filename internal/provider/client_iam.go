@@ -181,6 +181,29 @@ func (c *Client) ListUserRoles(ctx context.Context, orgID string) ([]UserRoleOpt
 // Service accounts
 // ---------------------------------------------------------------------------
 
+// BuildType returns the server's build: "opensource", "enterprise" or
+// "cloud". It reads the public /config, and when that is not reachable (a
+// proxy that forwards only /api) the organization's /api/{org}/config.
+func (c *Client) BuildType(ctx context.Context, orgID string) (string, error) {
+	var cfg struct {
+		BuildType string `json:"build_type"`
+	}
+	err := c.doJSON(ctx, http.MethodGet, "/config", nil, &cfg)
+	if err != nil || cfg.BuildType == "" {
+		cfg.BuildType = ""
+		if orgErr := c.doJSON(ctx, http.MethodGet, fmt.Sprintf("/api/%s/config", pathEscape(orgID)), nil, &cfg); orgErr != nil {
+			if err == nil {
+				err = orgErr
+			}
+			return "", fmt.Errorf("reading the server build from /config and /api/%s/config: %w", orgID, err)
+		}
+	}
+	if cfg.BuildType == "" {
+		return "", fmt.Errorf("the server's /config names no build_type")
+	}
+	return cfg.BuildType, nil
+}
+
 // CreateServiceAccount creates a service account and returns its API token.
 func (c *Client) CreateServiceAccount(ctx context.Context, orgID string, req ServiceAccountAPI) (*ServiceAccountCreateResponse, error) {
 	var out ServiceAccountCreateResponse

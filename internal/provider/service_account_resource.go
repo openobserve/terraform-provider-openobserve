@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -90,7 +91,10 @@ func (r *ServiceAccountResource) Schema(_ context.Context, _ resource.SchemaRequ
 			"custom_roles": schema.SetAttribute{
 				Optional:    true,
 				ElementType: types.StringType,
-				Description: "Custom roles (see `openobserve_role`) granted to the service account. Enterprise only.\n\n" +
+				Description: "Custom roles (see `openobserve_role`) granted to the service account. Enterprise and " +
+					"Cloud only: against an open-source server it is refused before anything is sent.\n\n" +
+					"Removing the attribute, or setting `[]`, after it held roles revokes every custom role the " +
+					"account holds in the organization, including grants made through `openobserve_role.users`.\n\n" +
 					"~> Assign a role from one side only. Naming a role here and listing this account in that role's " +
 					"`users` writes the same grant from two resources, and each will try to remove the other's.",
 			},
@@ -137,6 +141,9 @@ func (r *ServiceAccountResource) Create(ctx context.Context, req resource.Create
 		return
 	}
 	email := plan.Email.ValueString()
+	if len(customRoles) > 0 && !customRolesSupported(ctx, r.client, org, &resp.Diagnostics) {
+		return
+	}
 
 	created, err := r.client.CreateServiceAccount(ctx, org, ServiceAccountAPI{
 		Email:     strings.ToLower(email),
@@ -148,19 +155,38 @@ func (r *ServiceAccountResource) Create(ctx context.Context, req resource.Create
 		return
 	}
 
-	if len(customRoles) > 0 {
-		// Custom roles are attached through the user endpoint; the service
-		// account endpoint only accepts profile fields.
-		roleUpdate := UpdateUserAPI{CustomRole: customRoles}
-		if err := r.client.UpdateUser(ctx, org, email, roleUpdate); err != nil {
-			resp.Diagnostics.AddError("Error assigning custom roles to service account", err.Error())
-			return
-		}
-	}
-
 	plan.OrgID = types.StringValue(org)
 	plan.ID = types.StringValue(userResourceID(org, email))
 	plan.Token = types.StringValue(created.Token)
+
+	// Saved at once, so that if a later step fails the account is in state,
+	// tainted, rather than left on the server for the next apply to collide
+	// with ("User already exists"). The token is only returned now and would
+	// otherwise be lost. State may not hold unknown values, so the attributes
+	// only the read fills in are saved empty until then.
+	saved := plan
+	if saved.IsSystem.IsUnknown() {
+		saved.IsSystem = types.BoolNull()
+	}
+	if saved.CreatedAt.IsUnknown() {
+		saved.CreatedAt = types.Int64Null()
+	}
+	if saved.Description.IsUnknown() {
+		saved.Description = types.StringNull()
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &saved)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	if len(customRoles) > 0 {
+		if err := r.client.UpdateUser(ctx, org, email, serviceAccountRoles(customRoles)); err != nil {
+			resp.Diagnostics.AddError("Error assigning custom roles to service account",
+				"The service account was created and is kept in state; Terraform marks it tainted and "+
+					"replaces it on the next apply, which issues a new token. "+err.Error())
+			return
+		}
+	}
 
 	r.refresh(ctx, org, email, &plan, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
@@ -214,6 +240,28 @@ func (r *ServiceAccountResource) Update(ctx context.Context, req resource.Update
 	}
 	email := plan.Email.ValueString()
 
+	rolesChanged := !equalStringSlices(plannedRoles, currentRoles)
+	if plannedRoles == nil {
+		// An empty list removes the roles; a null one would change nothing.
+		plannedRoles = []string{}
+	}
+	sendRoles := rolesChanged
+	if rolesChanged && len(plannedRoles) > 0 {
+		// Checked before anything is written, so a refusal changes nothing.
+		if !customRolesSupported(ctx, r.client, org, &resp.Diagnostics) {
+			return
+		}
+	} else if rolesChanged {
+		// Removing every role: an open-source server has none to remove,
+		// and would turn the update into Admin, so nothing is sent there.
+		build, err := r.client.BuildType(ctx, org)
+		if err != nil {
+			resp.Diagnostics.AddError("Cannot tell the OpenObserve edition", customRolesEditionDetail(err))
+			return
+		}
+		sendRoles = build != "opensource"
+	}
+
 	err := r.client.UpdateServiceAccount(ctx, org, email, ServiceAccountAPI{
 		FirstName: plan.FirstName.ValueString(),
 		LastName:  plan.LastName.ValueString(),
@@ -223,8 +271,8 @@ func (r *ServiceAccountResource) Update(ctx context.Context, req resource.Update
 		return
 	}
 
-	if !equalStringSlices(plannedRoles, currentRoles) {
-		if err := r.client.UpdateUser(ctx, org, email, UpdateUserAPI{CustomRole: plannedRoles}); err != nil {
+	if sendRoles {
+		if err := r.client.UpdateUser(ctx, org, email, serviceAccountRoles(plannedRoles)); err != nil {
 			resp.Diagnostics.AddError("Error updating service account custom roles", err.Error())
 			return
 		}
@@ -320,6 +368,48 @@ func (r *ServiceAccountResource) refresh(ctx context.Context, org, email string,
 		return
 	}
 	applyServiceAccountToModel(account, model)
+}
+
+// customRolesSupported reports false, with an error, unless the server is
+// known to be Enterprise or Cloud. Custom roles are an Enterprise feature, and
+// an open-source server turns any user update that names a role into Admin,
+// so the role update would make the service account an administrator. An
+// edition that cannot be read is refused too, for the same reason.
+func customRolesSupported(ctx context.Context, client *Client, org string, diags *diag.Diagnostics) bool {
+	build, err := client.BuildType(ctx, org)
+	if err != nil {
+		diags.AddAttributeError(path.Root("custom_roles"), "Cannot tell the OpenObserve edition",
+			customRolesEditionDetail(err))
+		return false
+	}
+	if build == "opensource" {
+		diags.AddAttributeError(path.Root("custom_roles"), "Custom roles require OpenObserve Enterprise",
+			"The server is an open-source build, which has no custom roles. It would also make the service "+
+				"account an administrator if the provider tried to assign them, so nothing was changed. Remove "+
+				"`custom_roles`.")
+		return false
+	}
+	return true
+}
+
+func customRolesEditionDetail(err error) string {
+	return "Assigning custom roles needs the server's edition: on an open-source build the same request " +
+		"would make the service account an administrator. The provider reads it from /config, or " +
+		"/api/{org}/config, and both failed, so nothing was changed. " + err.Error()
+}
+
+// serviceAccountBaseRole is the built-in role every service account holds.
+const serviceAccountBaseRole = "service_account"
+
+// serviceAccountRoles is the user update that sets a service account's custom
+// roles. The service account endpoint only takes profile fields, so roles go
+// through the user endpoint, which reads custom_role only alongside the base
+// role: sent alone, the server sees an empty update and refuses it with
+// "Please specify appropriate fields to update user". The base role is sent
+// unchanged, which OpenObserve Cloud also allows.
+func serviceAccountRoles(roles []string) UpdateUserAPI {
+	role := serviceAccountBaseRole
+	return UpdateUserAPI{Role: &role, CustomRole: roles}
 }
 
 func applyServiceAccountToModel(account *UserAPI, model *ServiceAccountResourceModel) {

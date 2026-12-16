@@ -167,6 +167,27 @@ every request, configured spelling kept in state (since 1.7.0).
 `rotate_token` is an arbitrary string; the provider rotates whenever it changes.
 Using a date or a quarter makes the intent legible in a diff.
 
+`custom_roles` works on a service account since 1.11.1. Before that, any
+`custom_roles` failed with HTTP 400 `Please specify appropriate fields to update
+user`, and on create the account was left on the server but not in state, so
+the next apply failed with `User already exists`. To recover such an account,
+import it (`terraform import`, see below), then rotate its token. If the role
+assignment fails on create now, the account is kept in state as tainted and
+replaced (with a new token) on the next apply.
+
+`custom_roles` needs Enterprise or Cloud. Against an open-source server it is
+refused before anything is sent: that server turns a role update into Admin,
+which would make the service account an administrator. The edition is read from
+`/config` (or `/api/{org}/config`); if neither can be read, `custom_roles` is
+refused too.
+
+Removing `custom_roles`, or setting `[]`, revokes every custom role the account
+holds in the organization, including grants made through `openobserve_role.users`.
+
+The server accepts a custom role name that does not exist, so a typo in
+`custom_roles` reports no error and grants nothing, until a role with that name
+is created, which the account then holds at once.
+
 ### Import
 
 ```bash
