@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-16
+
+Plans against an organization with API rate limits no longer fail on the first
+refused request.
+
+### Added
+
+- **Retries for rate-limited requests.** A request OpenObserve's rate limiter
+  refuses (HTTP 429 `rate_limit_exceeded`) is sent again, up to `max_retries`
+  times (default 5), waiting about a second and doubling up to 30 seconds. The rate
+  limiter refuses a request before it is applied, so a retried write is not
+  applied twice. Other 429 responses, such as a login lockout, are reported at
+  once.
+- **`max_requests_per_second` on the provider**, also
+  `OPENOBSERVE_MAX_REQUESTS_PER_SECOND`, to keep a large plan under an
+  organization's API rate limit. Unset, requests are not paced.
+- **`max_retries` on the provider**, also `OPENOBSERVE_MAX_RETRIES`, from 0
+  (no retries) to 100.
+
+### Changed
+
+- Refreshing custom roles reuses the organization's role list for 30 seconds
+  instead of listing it once per role, about a third fewer calls for a
+  configuration with many roles.
+
 ## [1.10.1] - 2026-12-15
 
 A small fix to error messages, and an update to the action that imports the
@@ -1080,7 +1105,8 @@ a stream or dashboard onto the new schema without touching the server.
 - Comprehensive examples for all resources and data sources
 - Apache 2.0 license
 
-[Unreleased]: https://github.com/openobserve/terraform-provider-openobserve/compare/v1.10.1...HEAD
+[Unreleased]: https://github.com/openobserve/terraform-provider-openobserve/compare/v1.11.0...HEAD
+[1.11.0]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.11.0
 [1.10.1]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.10.1
 [1.10.0]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.10.0
 [1.9.0]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.9.0

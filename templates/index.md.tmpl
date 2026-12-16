@@ -50,6 +50,35 @@ resource "openobserve_stream" "team_logs" {
 }
 ```
 
+## Rate limits
+
+OpenObserve Enterprise can rate limit an organization's API calls, and answers
+HTTP 429 `rate_limit_exceeded` once the limit is reached. Limits count requests
+per second by default; an administrator can also set them per minute or per
+hour, and per role or per user.
+A plan refreshes every resource at once, up to Terraform's `-parallelism` (10)
+at a time, so a configuration with many roles, alerts or pipelines can reach
+the limit even though each resource makes only a few calls.
+
+The provider sends a request the rate limiter refused again, up to
+`max_retries` times (5 by default), waiting about a second and doubling up to
+30 seconds. Other 429 responses, such as a login lockout, are reported at once. If
+plans still fail, set `max_requests_per_second` to keep the provider under the
+organization's limit:
+
+```hcl
+provider "openobserve" {
+  max_requests_per_second = 5
+}
+```
+
+The same can be set with `OPENOBSERVE_MAX_REQUESTS_PER_SECOND` and
+`OPENOBSERVE_MAX_RETRIES`. Running Terraform with a lower `-parallelism` also
+helps. With a per-second limit, waiting between runs does not: each run sends
+the same burst again. With a per-minute or per-hour limit, the default retries
+(about 30 seconds of waiting in all) cannot wait the window out, so pace the
+requests and ask the administrator what the limit is.
+
 ## Editions
 
 Custom roles, groups, and the permission resource list require OpenObserve

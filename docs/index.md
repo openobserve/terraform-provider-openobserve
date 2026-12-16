@@ -76,6 +76,35 @@ resource "openobserve_stream" "team_logs" {
 }
 ```
 
+## Rate limits
+
+OpenObserve Enterprise can rate limit an organization's API calls, and answers
+HTTP 429 `rate_limit_exceeded` once the limit is reached. Limits count requests
+per second by default; an administrator can also set them per minute or per
+hour, and per role or per user.
+A plan refreshes every resource at once, up to Terraform's `-parallelism` (10)
+at a time, so a configuration with many roles, alerts or pipelines can reach
+the limit even though each resource makes only a few calls.
+
+The provider sends a request the rate limiter refused again, up to
+`max_retries` times (5 by default), waiting about a second and doubling up to
+30 seconds. Other 429 responses, such as a login lockout, are reported at once. If
+plans still fail, set `max_requests_per_second` to keep the provider under the
+organization's limit:
+
+```hcl
+provider "openobserve" {
+  max_requests_per_second = 5
+}
+```
+
+The same can be set with `OPENOBSERVE_MAX_REQUESTS_PER_SECOND` and
+`OPENOBSERVE_MAX_RETRIES`. Running Terraform with a lower `-parallelism` also
+helps. With a per-second limit, waiting between runs does not: each run sends
+the same burst again. With a per-minute or per-hour limit, the default retries
+(about 30 seconds of waiting in all) cannot wait the window out, so pace the
+requests and ask the administrator what the limit is.
+
 ## Editions
 
 Custom roles, groups, and the permission resource list require OpenObserve
@@ -91,6 +120,8 @@ Everything else, including SLOs, works on both editions.
 ### Optional
 
 - `endpoint` (String) Base URL of the OpenObserve instance (e.g. https://openobserve.example.com). May also be set via OPENOBSERVE_ENDPOINT.
+- `max_requests_per_second` (Number) Upper bound on the API requests the provider starts per second, across all resources, from 0 to 10000. Unset or 0 means no bound. Set it when the server rate limits the organization (HTTP 429 `rate_limit_exceeded`): a plan refreshes every resource at once, up to Terraform's `-parallelism` (10) at a time, and OpenObserve counts requests per second by default. May also be set via OPENOBSERVE_MAX_REQUESTS_PER_SECOND.
+- `max_retries` (Number) How many times a request refused by OpenObserve's rate limiter (HTTP 429 `rate_limit_exceeded`) is sent again before the error is reported, from 0 (no retries) to 100. Defaults to 5. The wait starts at about a second and doubles up to 30 seconds; a Retry-After from the server is followed when it is a minute or less, and a longer one is reported at once. Other 429 responses, such as a login lockout, are reported at once. May also be set via OPENOBSERVE_MAX_RETRIES.
 - `org_id` (String) Default organization identifier used when a resource does not set org_id explicitly. May also be set via OPENOBSERVE_ORG_ID.
 - `password` (String, Sensitive) OpenObserve password. May also be set via OPENOBSERVE_PASSWORD.
 - `username` (String, Sensitive) OpenObserve login email. May also be set via OPENOBSERVE_USERNAME.

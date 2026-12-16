@@ -294,6 +294,7 @@ These come from the provider, but only once it has talked to the server.
 |---|---|
 | `Recovery notifications are on for this alert` (apply) | Making an alert real-time while the server has recovery on and the attribute is unset. Write `notify_on_recovery = false` |
 | `The server did not keep this setting` | The server is older than an alert setting (`recovery_destinations`, `keep_firing_for`, `runbook_url`, `oncall_team`: v1.1.0; `suppress_repeats`, `promql_rule_mode`: v1.2.0-rc1; `warning_destinations`: v1.3.0-rc1). A warning on create, an error on update |
+| `HTTP 429` `rate_limit_exceeded`, `Request limit reached for <org>/<path>` | The organization's API rate limit, per second by default (an administrator can set per minute or per hour, per role or per user). The provider already retried (`max_retries`, default 5). Set `max_requests_per_second` in the provider block (provider 1.11.0+) or run with a lower `-parallelism`. With a per-second limit, waiting between runs does not help: each plan sends the same burst |
 | `Alert folder not found` (warning) | The alert is in no folder the credentials can list; `folder_id` keeps its last value |
 | `Anomaly alerts require OpenObserve Enterprise` | Open-source server |
 | `OpenObserve is too old for openobserve_anomaly_alert` | Server older than v1.1.0; the provider removes what it created |

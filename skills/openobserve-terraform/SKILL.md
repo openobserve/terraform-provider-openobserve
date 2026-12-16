@@ -57,6 +57,11 @@ organizations. The exceptions: `openobserve_organization` has no `org_id`, and
 `openobserve_password_policy` lives on the `_meta` organization, defaults to
 it, and accepts nothing else.
 
+On an organization with API rate limits (HTTP 429 `rate_limit_exceeded`), the
+provider retries refused requests on its own (`max_retries`, default 5). For a
+large configuration, also set `max_requests_per_second` in the provider block
+(provider 1.11.0+), or `OPENOBSERVE_MAX_REQUESTS_PER_SECOND`.
+
 The provider is published to both registries:
 
 - Terraform: `registry.terraform.io/providers/openobserve/openobserve`
