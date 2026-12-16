@@ -25,7 +25,7 @@ type Client struct {
 	httpClient *http.Client
 
 	// maxRetries is how many times a request answered 429 is sent again.
-	maxRetries int
+	maxRetries int64
 	// pacer spaces requests when a request rate is configured.
 	pacer *requestPacer
 	// sleep waits between retries; tests replace it.
@@ -141,7 +141,7 @@ func (c *Client) doRequest(ctx context.Context, method, path string, body any) (
 			return nil, 0, err
 		}
 		respBody, status, header, err := c.send(ctx, method, path, payload)
-		if !rateLimited(status, err) || attempt >= c.maxRetries {
+		if !rateLimited(status, err) || int64(attempt) >= c.maxRetries {
 			return respBody, status, err
 		}
 		delay, ok := retryDelay(header, attempt)

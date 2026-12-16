@@ -133,7 +133,7 @@ func (p *OpenObserveProvider) Configure(ctx context.Context, req provider.Config
 
 	client := newClient(endpoint, username, password, orgID)
 	client.pacer = newRequestPacer(perSecond)
-	client.maxRetries = int(retries)
+	client.maxRetries = retries
 	resp.DataSourceData = client
 	resp.ResourceData = client
 }

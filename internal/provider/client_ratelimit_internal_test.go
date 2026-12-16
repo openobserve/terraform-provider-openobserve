@@ -87,7 +87,7 @@ func TestClientRetriesRateLimited(t *testing.T) {
 // After max_retries the 429 is returned, with advice on lowering the rate.
 func TestClientGivesUpAfterMaxRetries(t *testing.T) {
 	t.Parallel()
-	for _, retries := range []int{0, 2} {
+	for _, retries := range []int64{0, 2} {
 		srv, bodies := limitedServer(t, 100, nil)
 		c := newClient(srv.URL, "u", "p", "default")
 		c.maxRetries = retries
@@ -96,7 +96,7 @@ func TestClientGivesUpAfterMaxRetries(t *testing.T) {
 		if err == nil {
 			t.Fatalf("retries=%d: want an error", retries)
 		}
-		if len(*bodies) != retries+1 {
+		if int64(len(*bodies)) != retries+1 {
 			t.Errorf("retries=%d: requests %d, want %d", retries, len(*bodies), retries+1)
 		}
 		if !strings.Contains(err.Error(), "max_requests_per_second") {
