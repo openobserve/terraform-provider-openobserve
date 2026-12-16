@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.11.1] - 2026-12-16
+
+`custom_roles` on service accounts works.
+
+### Fixed
+
+- **`custom_roles` on `openobserve_service_account`** failed with HTTP 400
+  `Please specify appropriate fields to update user`: the server reads
+  `custom_role` only together with the base role, and the provider sent it
+  alone. It now sends the service account's base role with it.
+- **A service account is saved to state as soon as it is created.** A failure
+  after that, such as assigning its roles, left the account on the server but
+  not in state, so the next apply failed with `User already exists`. Now the
+  account is tainted and the next apply replaces it.
+- Removing `custom_roles` from a configuration that set it revokes all of the
+  account's custom roles in the organization, as it does on `openobserve_user`.
+- Against an open-source server, which has no custom roles and would make the
+  account an administrator, `custom_roles` is refused before anything is sent.
+  When the edition cannot be read from `/config` or `/api/{org}/config`, it is
+  refused too.
+
 ## [1.11.0] - 2026-12-16
 
 Plans against an organization with API rate limits no longer fail on the first
@@ -1105,7 +1126,8 @@ a stream or dashboard onto the new schema without touching the server.
 - Comprehensive examples for all resources and data sources
 - Apache 2.0 license
 
-[Unreleased]: https://github.com/openobserve/terraform-provider-openobserve/compare/v1.11.0...HEAD
+[Unreleased]: https://github.com/openobserve/terraform-provider-openobserve/compare/v1.11.1...HEAD
+[1.11.1]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.11.1
 [1.11.0]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.11.0
 [1.10.1]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.10.1
 [1.10.0]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.10.0

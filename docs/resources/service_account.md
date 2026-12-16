@@ -48,7 +48,9 @@ resource "openobserve_service_account" "rotated_quarterly" {
 
 ### Optional
 
-- `custom_roles` (Set of String) Custom roles (see `openobserve_role`) granted to the service account. Enterprise only.
+- `custom_roles` (Set of String) Custom roles (see `openobserve_role`) granted to the service account. Enterprise and Cloud only: against an open-source server it is refused before anything is sent.
+
+Removing the attribute, or setting `[]`, after it held roles revokes every custom role the account holds in the organization, including grants made through `openobserve_role.users`.
 
 ~> Assign a role from one side only. Naming a role here and listing this account in that role's `users` writes the same grant from two resources, and each will try to remove the other's.
 - `first_name` (String) Display name for the account.
