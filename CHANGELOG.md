@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.11.1] - 2026-12-16
+
+`custom_roles` on service accounts works.
+
 ### Fixed
 
 - **`custom_roles` on `openobserve_service_account`** failed with HTTP 400
@@ -1122,7 +1126,8 @@ a stream or dashboard onto the new schema without touching the server.
 - Comprehensive examples for all resources and data sources
 - Apache 2.0 license
 
-[Unreleased]: https://github.com/openobserve/terraform-provider-openobserve/compare/v1.11.0...HEAD
+[Unreleased]: https://github.com/openobserve/terraform-provider-openobserve/compare/v1.11.1...HEAD
+[1.11.1]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.11.1
 [1.11.0]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.11.0
 [1.10.1]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.10.1
 [1.10.0]: https://github.com/openobserve/terraform-provider-openobserve/releases/tag/v1.10.0
