@@ -274,6 +274,7 @@ type ResourceAPI struct {
 
 // CreateRole creates a custom role.
 func (c *Client) CreateRole(ctx context.Context, orgID, role string) error {
+	defer c.roleLists.invalidate(orgID)
 	path := fmt.Sprintf("/api/%s/roles", pathEscape(orgID))
 	return c.do(ctx, http.MethodPost, path, CreateRoleAPI{Role: role})
 }
@@ -289,8 +290,13 @@ func (c *Client) ListRoles(ctx context.Context, orgID string) ([]string, error) 
 }
 
 // RoleExists reports whether a custom role is present.
+//
+// It reads the role list through a short-lived cache, so refreshing many roles
+// lists them once rather than once per role.
 func (c *Client) RoleExists(ctx context.Context, orgID, role string) (bool, error) {
-	roles, err := c.ListRoles(ctx, orgID)
+	roles, err := c.roleLists.get(ctx, orgID, func(ctx context.Context) ([]string, error) {
+		return c.ListRoles(ctx, orgID)
+	})
 	if err != nil {
 		return false, err
 	}
@@ -304,6 +310,8 @@ func (c *Client) RoleExists(ctx context.Context, orgID, role string) (bool, erro
 
 // UpdateRole applies a permission and membership delta to a role.
 func (c *Client) UpdateRole(ctx context.Context, orgID, role string, req UpdateRoleAPI) error {
+	// A grant can change which roles the caller may list.
+	defer c.roleLists.invalidate(orgID)
 	if req.Add == nil {
 		req.Add = []EntityAuthorization{}
 	}
@@ -316,6 +324,7 @@ func (c *Client) UpdateRole(ctx context.Context, orgID, role string, req UpdateR
 
 // DeleteRole removes a custom role.
 func (c *Client) DeleteRole(ctx context.Context, orgID, role string) error {
+	defer c.roleLists.invalidate(orgID)
 	return c.deleteIgnoreMissing(ctx, fmt.Sprintf("/api/%s/roles/%s", pathEscape(orgID), pathEscape(role)))
 }
 
