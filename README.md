@@ -274,6 +274,7 @@ Full reference and guides are on the
 - [Synthetic monitoring](https://registry.terraform.io/providers/openobserve/openobserve/latest/docs/guides/synthetics): check types, the check budget, and browser journeys
 - [On-call](https://registry.terraform.io/providers/openobserve/openobserve/latest/docs/guides/oncall): teams, schedules, escalation policies, and routing alerts to them
 - [Ingestion tokens](https://registry.terraform.io/providers/openobserve/openobserve/latest/docs/guides/ingestion-tokens): issuing and revoking collector credentials
+- [Support matrix](https://github.com/openobserve/terraform-provider-openobserve/blob/main/docs/guides/support-matrix.md): what this provider (o2-terraform), o2-k8s-operator and o2-cli each manage
 
 ## Import
 
