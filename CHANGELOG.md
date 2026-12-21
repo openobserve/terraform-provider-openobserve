@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- A [support matrix](docs/guides/support-matrix.md) guide shows which objects this provider
+  (o2-terraform), the o2-k8s-operator and the o2-cli each manage.
+
 ## [1.11.1] - 2026-12-16
 
 `custom_roles` on service accounts works.
