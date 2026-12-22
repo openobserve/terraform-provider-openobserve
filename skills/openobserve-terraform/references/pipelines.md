@@ -98,12 +98,16 @@ resource "openobserve_pipeline_destination" "warehouse" {
 }
 ```
 
-This is the **same underlying object** as `openobserve_alert_destination`,
-stored through the same endpoints. The server tells them apart by one field: a
-destination carrying a `template` is an alert destination, one without is a
-pipeline destination that alerts cannot use.
+> **Enterprise or Cloud only.** An open-source server refuses pipeline
+> destinations with HTTP 403 *Not supported in the open source version*.
 
-They are separate resources because that field decides what the object is for,
+This is the **same underlying object** as `openobserve_alert_destination`,
+stored through the same endpoints. The server tells them apart by the `module`
+query parameter sent on create and update, not by the `template`: this resource
+always sends `module=pipeline`, and without it the server stores an alert
+destination, which a pipeline cannot send to.
+
+They are separate resources because that choice decides what the object is for,
 and because templates, email recipients and SNS do not apply to a pipeline.
 
 > **The URL is resolved when the destination is saved.** A host that does not

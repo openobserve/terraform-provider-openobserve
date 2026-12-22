@@ -77,6 +77,8 @@ func (r *PipelineDestinationResource) Schema(_ context.Context, _ resource.Schem
 	resp.Schema = schema.Schema{
 		Description: "Manages an OpenObserve pipeline destination: an external endpoint a pipeline forwards " +
 			"records to through a `remote_stream` node.\n\n" +
+			"**Requires OpenObserve Enterprise or Cloud.** An open-source server refuses pipeline destinations " +
+			"with HTTP 403 `Not supported in the open source version`.\n\n" +
 			"This is the same underlying object as `openobserve_alert_destination`, stored through the same " +
 			"endpoints, and the server tells them apart by the `module` query parameter sent on create and " +
 			"update, which this resource always sets to `pipeline`. Without it the server stores an alert " +

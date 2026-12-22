@@ -99,9 +99,9 @@ func (r *StatusPageResource) Schema(_ context.Context, _ resource.SchemaRequest,
 	resp.Schema = schema.Schema{
 		Description: "Manages an OpenObserve status page: a public page that shows the health of synthetic " +
 			"checks, grouped into components, with uptime history.\n\n" +
-			"**Requires OpenObserve v1.2.0 or later.** Status pages are part of synthetics: the server must run " +
-			"with `ZO_SYNTHETICS_ENABLED=true` (the default), or the routes do not exist and the provider says " +
-			"so. Pages and components work on open source; `logo_img` and `favicon_img` need Enterprise, as do " +
+			"**Requires OpenObserve v1.1.0 or later.** Status pages are part of synthetics: the server must run " +
+			"with `ZO_SYNTHETICS_ENABLED=true` (the default since v1.2.0-rc1), or the routes do not exist and the " +
+			"provider says so. Pages and components work on open source; `logo_img` and `favicon_img` need Enterprise, as do " +
 			"custom domains (`openobserve_status_page_domain`).\n\n" +
 			"A page starts as a `draft`, which only signed-in users can preview. Set `visibility = \"public\"` " +
 			"to publish it at `public_url`, or `\"password\"` with a `password` to publish it behind one. The " +

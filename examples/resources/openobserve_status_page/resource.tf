@@ -1,6 +1,6 @@
-# Status pages need OpenObserve v1.2.0 or later with synthetics enabled
-# (ZO_SYNTHETICS_ENABLED=true, the default). logo_img and favicon_img need
-# Enterprise.
+# Status pages need OpenObserve v1.1.0 or later with synthetics enabled
+# (ZO_SYNTHETICS_ENABLED=true, the default since v1.2.0-rc1). logo_img and
+# favicon_img need Enterprise.
 
 resource "openobserve_synthetic" "api" {
   name               = "api_health"

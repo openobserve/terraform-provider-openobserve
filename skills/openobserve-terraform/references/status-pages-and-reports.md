@@ -2,8 +2,8 @@
 
 | Resource | Edition | Needs |
 |---|---|---|
-| `openobserve_status_page` | Both, v1.2.0+ | `ZO_SYNTHETICS_ENABLED=true` (the default). `logo_img` and `favicon_img` need Enterprise |
-| `openobserve_status_page_domain` | Enterprise v1.2.0+ | Synthetics enabled |
+| `openobserve_status_page` | Both, v1.1.0+ | `ZO_SYNTHETICS_ENABLED=true` (the default since v1.2.0-rc1). `logo_img` and `favicon_img` need Enterprise |
+| `openobserve_status_page_domain` | Enterprise v1.1.0+ | Synthetics enabled |
 | `openobserve_report` | Both, v1.2.0+ (the `/api/v2` reports API) | A report server, or Chrome plus a report user; SMTP to email |
 | `openobserve_saved_view` | Both | Nothing |
 
@@ -180,8 +180,16 @@ resource "openobserve_status_page_domain" "status" {
 - `txt_value` stops being returned once the domain is verified. The provider
   keeps the value it was given, but an import of a verified domain has
   `txt_value = null`.
-- **Deleting a page does not release its domains.** Reference
-  `status_page_id` from the domain so Terraform deletes the domain first.
+- **Built-in TLS proves ownership by a CNAME, not a TXT record.** From
+  OpenObserve v1.3.0, with `ZO_STATUS_PAGE_DOMAIN_TLS=built_in` (the default),
+  the domain must be a CNAME to a `cname_target` the server assigns, and
+  `txt_name` and `txt_value` are null. The resource does not expose
+  `cname_target` yet: read it from the domain in the OpenObserve UI. Proxy mode
+  (`ZO_STATUS_PAGE_DOMAIN_TLS=proxy`) uses the TXT record above.
+- From OpenObserve v1.3.0, **deleting a page releases its domain claims**;
+  older servers leave them claimed. Still delete the domain first so Terraform
+  removes it from state: reference `status_page_id` from the domain and
+  Terraform orders it that way.
 - On open source the server refuses with a licence message, which the provider
   reports as `Status page custom domains require OpenObserve Enterprise`.
 

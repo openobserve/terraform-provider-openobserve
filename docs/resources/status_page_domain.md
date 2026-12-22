@@ -4,26 +4,32 @@ page_title: "openobserve_status_page_domain Resource - openobserve"
 subcategory: ""
 description: |-
   Manages a custom domain of an OpenObserve status page, such as status.example.com.
-  Requires OpenObserve Enterprise v1.2.0 or later with synthetics enabled (ZO_SYNTHETICS_ENABLED=true, the default). An open-source server refuses custom domains, and the provider says so.
+  Requires OpenObserve Enterprise v1.1.0 or later with synthetics enabled (ZO_SYNTHETICS_ENABLED=true, the default since v1.2.0-rc1). An open-source server refuses custom domains, and the provider says so.
   Creating the resource claims the domain for the page; a domain can be claimed by only one page across the whole deployment. To prove ownership, publish a DNS TXT record named txt_name with the value txt_value, and point the domain at OpenObserve. The server then checks the record in the background and serves the page on the domain once it is verified; verification_state shows how far it got as of the last refresh. The provider never triggers a check itself: use "Verify now" in the UI to check at once.
-  A domain cannot be changed in place: changing any argument releases the old claim and makes a new one, with a new TXT record. Deleting the resource releases the claim. Deleting a page does not release its domains, so delete the domains first; Terraform does this when the domain refers to the page's status_page_id.
+  Built-in TLS: the record is a CNAME, which this resource does not expose yet. From OpenObserve v1.3.0, a server running with built-in TLS (ZO_STATUS_PAGE_DOMAIN_TLS=built_in, the default) proves ownership by a CNAME record at the domain pointing to a cname_target the server assigns, not by a TXT record, and txt_name and txt_value are null. The resource has no cname_target attribute yet: read the target from the domain in the OpenObserve UI. A server in proxy mode (ZO_STATUS_PAGE_DOMAIN_TLS=proxy) uses the TXT record described above.
+  A domain cannot be changed in place: changing any argument releases the old claim and makes a new one, with a new DNS record. Deleting the resource releases the claim. From OpenObserve v1.3.0, deleting a page also releases its domain claims; older servers leave them claimed. Delete the domain first all the same, so Terraform removes it from state instead of losing track of it; Terraform does this when the domain refers to the page's status_page_id.
 ---
 
 # openobserve_status_page_domain (Resource)
 
 Manages a custom domain of an OpenObserve status page, such as `status.example.com`.
 
-**Requires OpenObserve Enterprise v1.2.0 or later** with synthetics enabled (`ZO_SYNTHETICS_ENABLED=true`, the default). An open-source server refuses custom domains, and the provider says so.
+**Requires OpenObserve Enterprise v1.1.0 or later** with synthetics enabled (`ZO_SYNTHETICS_ENABLED=true`, the default since v1.2.0-rc1). An open-source server refuses custom domains, and the provider says so.
 
 Creating the resource claims the domain for the page; a domain can be claimed by only one page across the whole deployment. To prove ownership, publish a DNS TXT record named `txt_name` with the value `txt_value`, and point the domain at OpenObserve. The server then checks the record in the background and serves the page on the domain once it is `verified`; `verification_state` shows how far it got as of the last refresh. The provider never triggers a check itself: use "Verify now" in the UI to check at once.
 
-A domain cannot be changed in place: changing any argument releases the old claim and makes a new one, with a new TXT record. Deleting the resource releases the claim. Deleting a page does not release its domains, so delete the domains first; Terraform does this when the domain refers to the page's `status_page_id`.
+**Built-in TLS: the record is a CNAME, which this resource does not expose yet.** From OpenObserve v1.3.0, a server running with built-in TLS (`ZO_STATUS_PAGE_DOMAIN_TLS=built_in`, the default) proves ownership by a CNAME record at the domain pointing to a `cname_target` the server assigns, not by a TXT record, and `txt_name` and `txt_value` are null. The resource has no `cname_target` attribute yet: read the target from the domain in the OpenObserve UI. A server in proxy mode (`ZO_STATUS_PAGE_DOMAIN_TLS=proxy`) uses the TXT record described above.
+
+A domain cannot be changed in place: changing any argument releases the old claim and makes a new one, with a new DNS record. Deleting the resource releases the claim. From OpenObserve v1.3.0, deleting a page also releases its domain claims; older servers leave them claimed. Delete the domain first all the same, so Terraform removes it from state instead of losing track of it; Terraform does this when the domain refers to the page's `status_page_id`.
 
 ## Example Usage
 
 ```terraform
-# Custom domains need OpenObserve Enterprise v1.2.0 or later with synthetics
-# enabled (ZO_SYNTHETICS_ENABLED=true, the default).
+# Custom domains need OpenObserve Enterprise v1.1.0 or later with synthetics
+# enabled (ZO_SYNTHETICS_ENABLED=true, the default since v1.2.0-rc1).
+# This example is for a server proving ownership by a TXT record (proxy mode).
+# With built-in TLS, the v1.3.0 default, the record is a CNAME to the target
+# shown in the OpenObserve UI, which this resource does not expose yet.
 
 resource "openobserve_status_page" "public" {
   name       = "Example status"
@@ -31,7 +37,8 @@ resource "openobserve_status_page" "public" {
 }
 
 # Serve the page on status.example.com. The server checks the TXT record in
-# the background; the page is served on the domain once it is verified.
+# the background; the page is served on the domain once it is verified. The
+# domain refers to the page, so Terraform deletes the domain first.
 resource "openobserve_status_page_domain" "status" {
   status_page_id = openobserve_status_page.public.status_page_id
   domain         = "status.example.com"
@@ -73,8 +80,8 @@ output "verification_record" {
 - `domain_id` (String) Server-assigned custom domain ID.
 - `id` (String) Resource ID in the format `{org_id}/{status_page_id}/{domain_id}`.
 - `last_checked_at` (String) When the server last checked the TXT record, in RFC 3339. Null until the first check.
-- `txt_name` (String) Name of the DNS TXT record that proves ownership: `_o2-verify.{domain}`.
-- `txt_value` (String) Value of the DNS TXT record that proves ownership. The server stops returning it once the domain is verified; the provider keeps the value it was given.
+- `txt_name` (String) Name of the DNS TXT record that proves ownership: `_o2-verify.{domain}`. Null with built-in TLS.
+- `txt_value` (String) Value of the DNS TXT record that proves ownership. The server stops returning it once the domain is verified; the provider keeps the value it was given. Null with built-in TLS.
 - `verification_failure_reason` (String) Why the last check failed: `record_missing`, `value_mismatch` or `dns_resolution_failed`. Null unless `verification_state` is `failed`.
 - `verification_state` (String) `pending`, `verified` or `failed`, as of the last refresh.
 - `verified_at` (String) When the server last found the TXT record, in RFC 3339. Null until it first does. A verified domain whose record later disappears goes back to `failed`.

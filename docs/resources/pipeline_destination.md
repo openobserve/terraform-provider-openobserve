@@ -4,6 +4,7 @@ page_title: "openobserve_pipeline_destination Resource - openobserve"
 subcategory: ""
 description: |-
   Manages an OpenObserve pipeline destination: an external endpoint a pipeline forwards records to through a remote_stream node.
+  Requires OpenObserve Enterprise or Cloud. An open-source server refuses pipeline destinations with HTTP 403 Not supported in the open source version.
   This is the same underlying object as openobserve_alert_destination, stored through the same endpoints, and the server tells them apart by the module query parameter sent on create and update, which this resource always sets to pipeline. Without it the server stores an alert destination, and a pipeline cannot send to it. They are separate resources here because that choice decides what the object is for, and because the rest of the alert surface, templates, email recipients and SNS, does not apply to a pipeline.
   Provider versions up to 1.4.2 did not send module, so a destination they created is an alert destination. The computed module attribute reads alert for one, and the next plan shows an in-place update that converts it. An alert that also sends to that destination stops working once it is converted, so point such alerts at an openobserve_alert_destination first.
   The server refuses to delete a destination a pipeline still sends to. Referencing this resource's name from the pipeline's remote_stream node is what makes Terraform order the two correctly.
@@ -12,6 +13,8 @@ description: |-
 # openobserve_pipeline_destination (Resource)
 
 Manages an OpenObserve pipeline destination: an external endpoint a pipeline forwards records to through a `remote_stream` node.
+
+**Requires OpenObserve Enterprise or Cloud.** An open-source server refuses pipeline destinations with HTTP 403 `Not supported in the open source version`.
 
 This is the same underlying object as `openobserve_alert_destination`, stored through the same endpoints, and the server tells them apart by the `module` query parameter sent on create and update, which this resource always sets to `pipeline`. Without it the server stores an alert destination, and a pipeline cannot send to it. They are separate resources here because that choice decides what the object is for, and because the rest of the alert surface, templates, email recipients and SNS, does not apply to a pipeline.
 
@@ -22,6 +25,8 @@ The server refuses to delete a destination a pipeline still sends to. Referencin
 ## Example Usage
 
 ```terraform
+# Pipeline destinations need OpenObserve Enterprise or Cloud: an open-source
+# server answers 403 "Not supported in the open source version".
 # Where a pipeline forwards records. This is the same underlying object as an
 # alert destination; the provider stores it as a pipeline one by sending
 # module=pipeline on create and update.

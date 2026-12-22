@@ -82,7 +82,7 @@ Marked sensitive, unlike on `openobserve_pipeline_destination`, because the serv
 - `org_id` (String) Organization the destination belongs to. Defaults to the provider's `org_id`.
 - `skip_tls_verify` (Boolean) Skip TLS certificate verification when calling the webhook.
 - `sns_topic_arn` (String) SNS topic ARN. Required when `type` is `sns`.
-- `template` (String) Name of the `openobserve_alert_template` used to render the message. Required for a destination to be usable by alerts; a destination without a template is treated as a pipeline destination.
+- `template` (String) Name of the `openobserve_alert_template` used to render the message. Required for a destination to be usable by alerts. Whether the server stores an alert or a pipeline destination is decided by the `module` query parameter, not by the template; this resource always creates an alert destination.
 - `type` (String) Delivery channel: `http` (default), `email`, or `sns`.
 - `url` (String) Webhook URL. Required when `type` is `http`.
 

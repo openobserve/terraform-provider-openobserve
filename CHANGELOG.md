@@ -11,6 +11,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A [support matrix](docs/guides/support-matrix.md) guide shows which objects this provider
   (o2-terraform), the o2-k8s-operator and the o2-cli each manage.
+- The support matrix lists the o2-k8s-operator and o2-cli 2.1 support for pipeline
+  destinations and status pages: the operator manages both, and the CLI manages
+  pipeline destinations and reads status pages and their domains.
+- `openobserve_pipeline_destination` says it needs OpenObserve Enterprise or Cloud:
+  an open-source server answers 403 for `module=pipeline`.
+- `openobserve_status_page` and `openobserve_status_page_domain` need OpenObserve
+  v1.1.0 or later, not v1.2.0.
+- `openobserve_status_page_domain` says that from OpenObserve v1.3.0 deleting a page
+  releases its domain claims, and that with built-in TLS ownership is proven by a
+  CNAME to a `cname_target` the resource does not expose yet, with `txt_name` and
+  `txt_value` null.
+- The `template` description on `openobserve_alert_destination` and the skill's
+  pipelines reference no longer say a destination without a template is a pipeline
+  destination: the `module` query parameter decides that.
 
 ## [1.11.1] - 2026-12-16
 
