@@ -95,7 +95,9 @@ func (r *AlertDestinationResource) Schema(_ context.Context, _ resource.SchemaRe
 			"template": schema.StringAttribute{
 				Optional: true,
 				Description: "Name of the `openobserve_alert_template` used to render the message. Required for a " +
-					"destination to be usable by alerts; a destination without a template is treated as a pipeline destination.",
+					"destination to be usable by alerts. Whether the server stores an alert or a pipeline destination " +
+					"is decided by the `module` query parameter, not by the template; this resource always creates " +
+					"an alert destination.",
 			},
 			"url": schema.StringAttribute{
 				Optional:    true,

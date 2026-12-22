@@ -19,10 +19,11 @@ Two questions decide most of the work:
    synthetics on, on either edition (`ZO_SYNTHETICS_ENABLED`, on by default
    since v1.2.0-rc1, off by default before); anomaly alerts, downtimes,
    on-call, incident integrations, regex patterns, cipher keys, fleet, the
-   password policy and alert calibration need Enterprise; incident
-   integrations also need `O2_INCIDENTS_ENABLED=true`. Streams, dashboards,
-   alerts, SLOs, pipelines, reports, saved views and organization settings
-   work on both editions with no flag.
+   password policy and alert calibration need Enterprise; pipeline
+   destinations need Enterprise or Cloud; incident integrations also need
+   `O2_INCIDENTS_ENABLED=true`. Streams, dashboards, alerts, SLOs, pipelines,
+   reports, saved views and organization settings work on both editions with
+   no flag.
 
 If the answer to either is unclear from the task, read the relevant reference
 file before writing HCL. Guessing at the shape of `query_condition`, an SLO
@@ -105,7 +106,7 @@ needs Terraform 1.0+ or any OpenTofu version.
 | `openobserve_oncall_routing_config` § | The organization's default team |
 | `openobserve_incident_integration` § | An endpoint Grafana, Alertmanager or any webhook sender uses to open incidents |
 | `openobserve_function` | VRL or JavaScript transforms used by pipelines |
-| `openobserve_pipeline_destination` | An external endpoint a pipeline forwards to |
+| `openobserve_pipeline_destination` | An external endpoint a pipeline forwards to (Enterprise or Cloud) |
 | `openobserve_pipeline` | A graph that transforms records in flight |
 | `openobserve_ingestion_token` | A credential for a collector or agent sending data in |
 | `openobserve_regex_pattern` § | A regex pattern for sensitive-data redaction |
@@ -135,9 +136,9 @@ registered at all, so every path answers 404 and a missing check is
 indistinguishable from a disabled feature. The provider detects this and says
 which it is.
 
-§ Requires OpenObserve Enterprise: v1.1.0 or later for anomaly alerts,
-v1.2.0-rc1 or later for downtimes, and v1.2.0 or later for on-call, incident
-integrations, fleet, status page domains, the password policy and alert
+§ Requires OpenObserve Enterprise: v1.1.0 or later for anomaly alerts and
+status page domains, v1.2.0-rc1 or later for downtimes, and v1.2.0 or later for
+on-call, incident integrations, fleet, the password policy and alert
 calibration. Regex patterns, pattern associations and cipher keys are older
 Enterprise features; the provider is tested against v1.2.0. On-call, fleet
 and alert calibration are on by default; incident integrations need

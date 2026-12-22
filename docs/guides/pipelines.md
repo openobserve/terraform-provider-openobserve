@@ -579,6 +579,8 @@ resource "openobserve_function" "enrich" {
 ### Pipeline destinations
 
 ```terraform
+# Pipeline destinations need OpenObserve Enterprise or Cloud: an open-source
+# server answers 403 "Not supported in the open source version".
 # Where a pipeline forwards records. This is the same underlying object as an
 # alert destination; the provider stores it as a pipeline one by sending
 # module=pipeline on create and update.

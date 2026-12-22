@@ -4,7 +4,7 @@ page_title: "openobserve_status_page Resource - openobserve"
 subcategory: ""
 description: |-
   Manages an OpenObserve status page: a public page that shows the health of synthetic checks, grouped into components, with uptime history.
-  Requires OpenObserve v1.2.0 or later. Status pages are part of synthetics: the server must run with ZO_SYNTHETICS_ENABLED=true (the default), or the routes do not exist and the provider says so. Pages and components work on open source; logo_img and favicon_img need Enterprise, as do custom domains (openobserve_status_page_domain).
+  Requires OpenObserve v1.1.0 or later. Status pages are part of synthetics: the server must run with ZO_SYNTHETICS_ENABLED=true (the default since v1.2.0-rc1), or the routes do not exist and the provider says so. Pages and components work on open source; logo_img and favicon_img need Enterprise, as do custom domains (openobserve_status_page_domain).
   A page starts as a draft, which only signed-in users can preview. Set visibility = "public" to publish it at public_url, or "password" with a password to publish it behind one. The first time a page leaves draft, the server starts its uptime history.
   The component blocks are the page's components, in display order, and are managed as a whole: components added in the UI are removed on the next apply. A component keeps its id, and with it its history, as long as its name does not change.
   Notices (incidents and maintenance announcements) are operational and not managed by this resource.
@@ -14,7 +14,7 @@ description: |-
 
 Manages an OpenObserve status page: a public page that shows the health of synthetic checks, grouped into components, with uptime history.
 
-**Requires OpenObserve v1.2.0 or later.** Status pages are part of synthetics: the server must run with `ZO_SYNTHETICS_ENABLED=true` (the default), or the routes do not exist and the provider says so. Pages and components work on open source; `logo_img` and `favicon_img` need Enterprise, as do custom domains (`openobserve_status_page_domain`).
+**Requires OpenObserve v1.1.0 or later.** Status pages are part of synthetics: the server must run with `ZO_SYNTHETICS_ENABLED=true` (the default since v1.2.0-rc1), or the routes do not exist and the provider says so. Pages and components work on open source; `logo_img` and `favicon_img` need Enterprise, as do custom domains (`openobserve_status_page_domain`).
 
 A page starts as a `draft`, which only signed-in users can preview. Set `visibility = "public"` to publish it at `public_url`, or `"password"` with a `password` to publish it behind one. The first time a page leaves `draft`, the server starts its uptime history.
 
@@ -25,9 +25,9 @@ Notices (incidents and maintenance announcements) are operational and not manage
 ## Example Usage
 
 ```terraform
-# Status pages need OpenObserve v1.2.0 or later with synthetics enabled
-# (ZO_SYNTHETICS_ENABLED=true, the default). logo_img and favicon_img need
-# Enterprise.
+# Status pages need OpenObserve v1.1.0 or later with synthetics enabled
+# (ZO_SYNTHETICS_ENABLED=true, the default since v1.2.0-rc1). logo_img and
+# favicon_img need Enterprise.
 
 resource "openobserve_synthetic" "api" {
   name               = "api_health"
